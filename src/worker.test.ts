@@ -31,6 +31,39 @@ describe('the reader', () => {
     await orca.deactivate()
   })
 
+  test('a Spanish document with no frontmatter is read with the Spanish voice', async () => {
+    const orca = await mount()
+    const state = await orca.request('readAloud.doc', {
+      text: 'El perro de mi vecino corre por el parque y no se detiene nunca, porque siempre tiene mucha energia.',
+    })
+    assert.equal(state.lang, 'es')
+    assert.equal(state.langSource, 'detected')
+    await orca.deactivate()
+  })
+
+  test('the frontmatter beats the detection, and the setting is the last resort', async () => {
+    const orca = await mount()
+    const declared = await orca.request('readAloud.doc', {
+      text: '---\nlang: en\n---\n\nEl perro de mi vecino corre por el parque y no se detiene nunca, porque siempre tiene mucha energia.',
+    })
+    assert.equal(declared.lang, 'en')
+    assert.equal(declared.langSource, 'frontmatter')
+    const unknown = await orca.request('readAloud.doc', { text: 'Hola.' })
+    assert.equal(unknown.langSource, 'default')
+    await orca.deactivate()
+  })
+
+  test('jumps to the next and previous section', async () => {
+    const orca = await mount()
+    await orca.request('readAloud.doc', { text: '# Uno\n\nPrimera.\n\n# Dos\n\nSegunda.\n\n# Tres\n\nTercera.' })
+    assert.equal((await orca.request('readAloud.control', { action: 'next-section' })).index, 1)
+    assert.equal((await orca.request('readAloud.control', { action: 'next-section' })).index, 2)
+    // There is no fourth section: the head stays where it is.
+    assert.equal((await orca.request('readAloud.control', { action: 'next-section' })).index, 2)
+    assert.equal((await orca.request('readAloud.control', { action: 'prev-section' })).index, 1)
+    await orca.deactivate()
+  })
+
   test('skips code blocks the settings say to skip, and reads them when it does not', async () => {
     const skipping = await mount({ skipCode: true })
     assert.equal((await skipping.request('readAloud.doc', { text: '```\nonly code()\n```' })).total, 0)

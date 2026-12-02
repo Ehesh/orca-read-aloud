@@ -2,8 +2,8 @@
   "manifestVersion": 2,
   "id": "read-aloud",
   "name": "Read Aloud",
-  "version": "0.1.0",
-  "description": "Listens to the markdown file you are editing: a Listen view with a transport, a status-bar play/pause, and a keybinding. The voice engine is a swappable command.",
+  "version": "0.2.0",
+  "description": "Listens to the markdown or Quarto file you are editing: a Listen view with a transport, section jumps, a status-bar play/pause, and a keybinding. The voice engine is a swappable command.",
   "engines": {
     "orca": ">=1.4.248"
   },
@@ -15,7 +15,14 @@
       {
         "id": "listen",
         "title": "Listen",
-        "extensions": [".md", ".markdown", ".mdx", ".txt"],
+        "extensions": [
+          ".md",
+          ".markdown",
+          ".mdx",
+          ".qmd",
+          ".rmd",
+          ".txt"
+        ],
         "entry": "src/editor.ts",
         "priority": "option",
         "frame": "isolated"
@@ -33,6 +40,14 @@
       {
         "id": "readAloud.restart",
         "title": "Read Aloud: Restart from the top"
+      },
+      {
+        "id": "readAloud.nextSection",
+        "title": "Read Aloud: Next section"
+      },
+      {
+        "id": "readAloud.prevSection",
+        "title": "Read Aloud: Previous section"
       }
     ],
     "keybindings": [
@@ -43,6 +58,14 @@
       {
         "command": "readAloud.stop",
         "key": "Mod+Alt+Shift+R"
+      },
+      {
+        "command": "readAloud.nextSection",
+        "key": "Mod+Alt+Period"
+      },
+      {
+        "command": "readAloud.prevSection",
+        "key": "Mod+Alt+Comma"
       }
     ],
     "statusBarItems": [
@@ -62,8 +85,20 @@
         "description": "Which command turns text into audio. Presets cover the usual local engines; Custom runs your own command.",
         "type": "string",
         "default": "kokoro",
-        "enum": ["kokoro", "piper", "espeak-ng", "edge-tts", "custom"],
-        "enumLabels": ["Kokoro (local)", "Piper (local)", "espeak-ng (local)", "Edge TTS (cloud)", "Custom command"]
+        "enum": [
+          "kokoro",
+          "piper",
+          "espeak-ng",
+          "edge-tts",
+          "custom"
+        ],
+        "enumLabels": [
+          "Kokoro (local)",
+          "Piper (local)",
+          "espeak-ng (local)",
+          "Edge TTS (cloud)",
+          "Custom command"
+        ]
       },
       {
         "key": "kokoroCommand",
@@ -88,11 +123,24 @@
       {
         "key": "defaultLang",
         "title": "Default language",
-        "description": "Used unless the file's frontmatter sets lang:.",
+        "description": "Used when the file sets no lang: in its frontmatter and the text is not clearly Spanish or English.",
         "type": "string",
         "default": "en",
-        "enum": ["en", "es"],
-        "enumLabels": ["English", "Spanish"]
+        "enum": [
+          "en",
+          "es"
+        ],
+        "enumLabels": [
+          "English",
+          "Spanish"
+        ]
+      },
+      {
+        "key": "autoDetect",
+        "title": "Detect the language from the text",
+        "description": "Read a Spanish document with the Spanish voice even when it has no lang: in the frontmatter. The Listen view shows the language it chose.",
+        "type": "boolean",
+        "default": true
       },
       {
         "key": "speed",

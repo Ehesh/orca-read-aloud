@@ -1,5 +1,5 @@
 import { assert, describe, test } from 'orca/testing'
-import { chunks, frontmatterLang, paragraphs, plainText } from './text'
+import { chunkParts, chunks, detectLang, frontmatterLang, paragraphs, plainText } from './text'
 
 describe('plainText', () => {
   test('drops frontmatter, syntax and links but keeps the words', () => {
@@ -27,6 +27,24 @@ describe('plainText', () => {
     assert.equal(text.includes('-'), false)
     assert.equal(text.includes('|'), false)
   })
+
+  test('says a table column by column, one row at a time', () => {
+    const table = '| Nombre | Edad |\n| --- | ---: |\n| Juan | 40 |\n| Ana | 33 |'
+    const text = plainText(table)
+    assert.equal(text.includes('Nombre, Edad.'), true)
+    assert.equal(text.includes('Juan, 40.'), true)
+    assert.equal(text.includes('Ana, 33.'), true)
+    // Each row is its own paragraph, so a row is never glued onto the next one.
+    assert.equal(paragraphs(table).includes('Juan, 40.'), true)
+  })
+
+  test('a table inside a document does not swallow the text around it', () => {
+    const markdown = 'Antes.\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\nDespués.'
+    const text = plainText(markdown)
+    assert.equal(text.includes('Antes.'), true)
+    assert.equal(text.includes('Después.'), true)
+    assert.equal(text.includes('1, 2.'), true)
+  })
 })
 
 describe('frontmatterLang', () => {
@@ -35,6 +53,47 @@ describe('frontmatterLang', () => {
     assert.equal(frontmatterLang('---\nlanguage: en-GB\n---\nx'), 'en-gb')
     assert.equal(frontmatterLang('---\ntitle: x\n---\n'), undefined)
     assert.equal(frontmatterLang('no frontmatter'), undefined)
+  })
+})
+
+describe('detectLang', () => {
+  test('hears Spanish without a frontmatter', () => {
+    assert.equal(
+      detectLang('El perro de mi vecino corre por el parque y no se detiene nunca, porque siempre tiene mucha energía.'),
+      'es',
+    )
+  })
+
+  test('hears English without a frontmatter', () => {
+    assert.equal(
+      detectLang('The quick brown fox jumps over the lazy dog and then it runs into the forest because it is happy.'),
+      'en',
+    )
+  })
+
+  test('gives up on short or ambiguous text instead of guessing', () => {
+    assert.equal(detectLang('Hello.'), undefined)
+    assert.equal(detectLang('ok'), undefined)
+    assert.equal(detectLang(''), undefined)
+  })
+
+  test('accented Spanish wins even with few stopwords', () => {
+    assert.equal(detectLang('¿Dónde está la niña? ¡Qué frío hace aquí, señor!'), 'es')
+  })
+})
+
+describe('chunkParts', () => {
+  test('tags each chunk with the heading section it belongs to', () => {
+    const markdown = '# Uno\n\nPrimera.\n\n# Dos\n\nSegunda.\n\n# Tres\n\nTercera.'
+    const parts = chunkParts(markdown)
+    assert.equal(parts.length, 3)
+    assert.equal(parts[0].section < parts[1].section, true)
+    assert.equal(parts[1].section < parts[2].section, true)
+  })
+
+  test('never packs two sections into one chunk', () => {
+    const parts = chunkParts('# A\n\nshort\n\n# B\n\nshort', 420)
+    assert.equal(parts.length, 2)
   })
 })
 

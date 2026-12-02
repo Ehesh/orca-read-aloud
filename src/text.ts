@@ -1,9 +1,13 @@
-/** Markdown -> the plain text a voice should say, and the paragraph chunks it is read in.
+/** Markdown -> the plain text a voice should say, and the chunks it is read in.
  *  Pure functions, no Orca and no I/O, so the tests are cheap. */
 
 export type TextOptions = { skipCode?: boolean }
 
+/** A chunk of speech plus the heading section it belongs to, so "next section" is a jump. */
+export type Chunk = { text: string; section: number }
+
 const FRONTMATTER = /^\uFEFF?---\r?\n([\s\S]*?)\r?\n---[ \t]*(\r?\n|$)/
+const HEADING = /^\s{0,3}#{1,6}[ \t]+\S/
 
 /** `lang: es` (or `language: es-MX`) in the frontmatter decides the voice. */
 export function frontmatterLang(markdown: string): string | undefined {
@@ -38,6 +42,45 @@ function dropFences(markdown: string): string {
   return kept.join('\n')
 }
 
+const isSeparator = (line: string): boolean =>
+  line.includes('-') && /^[ \t]*\|?[ \t]*:?-+:?[ \t]*(\|[ \t]*:?-+:?[ \t]*)*\|?[ \t]*$/.test(line)
+
+const cellsOf = (line: string): string[] =>
+  line
+    .replace(/^\s*\|/, '')
+    .replace(/\|\s*$/, '')
+    .split('|')
+    .map((cell) => cell.trim())
+
+/** A table read cell by cell is noise. The columns are said once, then each row in turn, so a
+ *  row sounds like "Juan, 40" and not "Juan, 40, Ana, 33, Mei, 29" in one breath. The columns
+ *  are not announced with a word: "Table:" would be English inside a Spanish document. */
+function readTables(text: string): string {
+  const lines = text.split(/\r?\n/)
+  const out: string[] = []
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i]
+    if (!line.includes('|') || i + 1 >= lines.length || !isSeparator(lines[i + 1])) {
+      out.push(line)
+      continue
+    }
+    const header = cellsOf(line).filter(Boolean)
+    if (header.length) {
+      out.push(`${header.join(', ')}.`)
+    }
+    i += 2
+    for (; i < lines.length && lines[i].includes('|') && lines[i].trim(); i += 1) {
+      const row = cellsOf(lines[i]).filter(Boolean)
+      if (row.length) {
+        out.push('', `${row.join(', ')}.`)
+      }
+    }
+    i -= 1
+    out.push('')
+  }
+  return out.join('\n')
+}
+
 /** What a voice should read: no syntax, no URLs read as letters, no HTML. */
 export function plainText(markdown: string, options: TextOptions = {}): string {
   let text = markdown.replace(FRONTMATTER, '')
@@ -46,6 +89,7 @@ export function plainText(markdown: string, options: TextOptions = {}): string {
     text = dropFences(text)
     text = text.replace(/`([^`\n]+)`/g, '$1')
   }
+  text = readTables(text)
   text = text.replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1')
   text = text.replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
   text = text.replace(/^\s{0,3}#{1,6}[ \t]+/gm, '')
@@ -109,23 +153,95 @@ function splitLong(paragraph: string, max: number): string[] {
   return chunks.flatMap((chunk) => (chunk.length <= max ? [chunk] : hardSplit(chunk, max)))
 }
 
-/** Paragraphs packed into chunks of at most `max` characters, so a long paragraph starts
- *  speaking after one short synthesis instead of waiting for the whole file. */
-export function chunks(markdown: string, max = 420, options: TextOptions = {}): string[] {
-  const packed: string[] = []
-  let current = ''
-  for (const paragraph of paragraphs(markdown, options)) {
-    if (!current) {
-      current = paragraph
-    } else if (current.length + 1 + paragraph.length <= max) {
-      current += ` ${paragraph}`
-    } else {
-      packed.push(current)
-      current = paragraph
+/** The markdown split at its headings: the first section is everything before the first one. */
+function segments(markdown: string): { text: string; section: number }[] {
+  const out: { text: string; section: number }[] = []
+  let section = 0
+  let buffer: string[] = []
+  const flush = (): void => {
+    if (buffer.length) {
+      out.push({ text: buffer.join('\n'), section })
+      buffer = []
+    }
+  }
+  for (const line of markdown.split(/\r?\n/)) {
+    if (HEADING.test(line)) {
+      flush()
+      section += 1
+    }
+    buffer.push(line)
+  }
+  flush()
+  return out
+}
+
+/** Paragraphs packed into chunks of at most `max` characters, each tagged with its section. */
+export function chunkParts(markdown: string, max = 420, options: TextOptions = {}): Chunk[] {
+  const packed: Chunk[] = []
+  let current: Chunk | null = null
+  for (const segment of segments(markdown)) {
+    for (const paragraph of paragraphs(segment.text, options)) {
+      if (current && current.section === segment.section && current.text.length + 1 + paragraph.length <= max) {
+        current.text += ` ${paragraph}`
+      } else {
+        if (current) {
+          packed.push(current)
+        }
+        current = { text: paragraph, section: segment.section }
+      }
     }
   }
   if (current) {
     packed.push(current)
   }
-  return packed.flatMap((piece) => splitLong(piece, max))
+  return packed.flatMap((chunk) =>
+    splitLong(chunk.text, max).map((text) => ({ text, section: chunk.section })),
+  )
+}
+
+/** Paragraphs packed into chunks of at most `max` characters, so a long paragraph starts
+ *  speaking after one short synthesis instead of waiting for the whole file. */
+export function chunks(markdown: string, max = 420, options: TextOptions = {}): string[] {
+  return chunkParts(markdown, max, options).map((chunk) => chunk.text)
+}
+
+const SPANISH = new Set(
+  'el la los las un una unos unas de del que y o en es son por para con sin no se su sus al como más pero este esta estos estas muy también hasta desde entre cuando donde porque hay ser está están fue era lo le les me te nos ya si todo todos toda tiene tienen puede hacer sobre cada otro otra nada algo quien quienes cual cuales mismo misma'.split(
+    ' ',
+  ),
+)
+const ENGLISH = new Set(
+  'the and of to in is are that it for with as was were on be this these have has had from not but they you we at by or an which there their what when where because can will would should about into than then so if do does did its our your my he she his her them us all any some more other such only own same very just also'.split(
+    ' ',
+  ),
+)
+
+/** Which language a document is in, judged from the words a reader actually sees. Cheap and
+ *  local: enough to stop Spanish prose from being read by an English voice, and it gives up
+ *  (undefined) rather than guessing when the evidence is thin. */
+export function detectLang(text: string): string | undefined {
+  const words = text.toLowerCase().match(/\p{L}+/gu) ?? []
+  if (words.length < 6) {
+    return undefined
+  }
+  const share = (dictionary: Set<string>): number => {
+    let hits = 0
+    for (const word of words) {
+      if (dictionary.has(word)) {
+        hits += 1
+      }
+    }
+    return hits / words.length
+  }
+  const accents = (text.match(/[ñáéíóúü¿¡]/gi) ?? []).length / words.length
+  const es = share(SPANISH) + accents * 0.5
+  const en = share(ENGLISH)
+  const margin = 1.2
+  if (es >= 0.06 && es > en * margin) {
+    return 'es'
+  }
+  if (en >= 0.06 && en > es * margin) {
+    return 'en'
+  }
+  return undefined
 }

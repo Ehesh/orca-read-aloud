@@ -1,7 +1,7 @@
 /** The Listen view: a transport for the file open beside it. It only shows the document and
  *  forwards it to the worker; the audio and its state live in the worker so this frame can close. */
 
-import type { PlayerState } from './protocol'
+import type { ControlAction, PlayerState } from './protocol'
 
 const el = <K extends keyof HTMLElementTagNameMap>(
   tag: K,
@@ -43,6 +43,7 @@ const styles = `
   .status { display: flex; align-items: baseline; gap: 10px; font-size: 12px; letter-spacing: .08em;
     text-transform: uppercase; color: var(--orca-muted-foreground); }
   .status strong { font-weight: 600; letter-spacing: .04em; color: var(--orca-foreground); }
+  .lang { margin-left: auto; letter-spacing: .04em; }
   .excerpt { font: 400 26px/1.45 ui-serif, Georgia, serif; margin: 0; min-height: 4.4em;
     max-height: 4.4em; overflow: hidden; color: var(--orca-foreground); }
   .excerpt.quiet { font: 400 15px/1.6 ui-sans-serif, system-ui, sans-serif; color: var(--orca-muted-foreground); }
@@ -56,6 +57,8 @@ const styles = `
   button.main { background: var(--orca-primary); color: var(--orca-background); border-color: transparent;
     padding: 11px 24px; font-weight: 600; }
   button.main:hover { filter: brightness(1.08); }
+  button.icon { padding: 9px 12px; font-size: 15px; line-height: 1; }
+  button:disabled { opacity: .4; cursor: default; }
   button:focus-visible { outline: 2px solid var(--orca-primary); outline-offset: 2px; }
   .spacer { flex: 1; }
   .hint, .engine { font-size: 12px; color: var(--orca-muted-foreground); }
@@ -67,31 +70,45 @@ const styles = `
 const style = el('style', {}, [styles])
 const statusText = el('strong', {}, ['Ready'])
 const counter = el('span', {}, [''])
+const langLabel = el('span', { class: 'lang' }, [''])
 const excerpt = el('p', { class: 'excerpt quiet' }, ['Press play and this file is read to you.'])
 const progress = el('i')
 const playLabel = el('span', {}, ['Play'])
 const play = el('button', { class: 'main', title: 'Play or pause (Space)' }, ['▶', playLabel])
 const restart = el('button', { title: 'Start again from the top' }, ['↻', el('span', {}, ['Restart'])])
 const stop = el('button', { title: 'Stop reading' }, ['■', el('span', {}, ['Stop'])])
+const previous = el('button', { class: 'icon', title: 'Previous section (⌘⌥,)' }, ['«'])
+const next = el('button', { class: 'icon', title: 'Next section (⌘⌥.)' }, ['»'])
 const engine = el('span', { class: 'engine' }, [''])
 const error = el('div', { class: 'error' }, [''])
 
 play.onclick = () => void control('toggle')
 restart.onclick = () => void control('restart')
 stop.onclick = () => void control('stop')
+previous.onclick = () => void control('prev-section')
+next.onclick = () => void control('next-section')
 
 const main = el('main', {}, [
-  el('div', { class: 'status' }, [statusText, counter]),
+  el('div', { class: 'status' }, [statusText, counter, langLabel]),
   excerpt,
   el('div', { class: 'bar' }, [progress]),
-  el('div', { class: 'row' }, [play, restart, stop, el('span', { class: 'spacer' }), engine]),
-  el('div', { class: 'hint' }, ['Space plays and pauses. ⌘⌥R works from anywhere in Orca.']),
+  el('div', { class: 'row' }, [play, restart, stop, previous, next, el('span', { class: 'spacer' }), engine]),
+  el('div', { class: 'hint' }, ['Space plays and pauses. ⌘⌥R from anywhere, ⌘⌥, and ⌘⌥. for sections.']),
   error,
 ])
 document.head.append(style)
 document.body.append(main)
 
 let state: PlayerState | null = null
+let settings: Record<string, unknown> = {}
+
+/** Which voice the worker will use for a language, so the label matches what you hear. */
+function describe(): void {
+  const name = String(settings.engine ?? 'kokoro')
+  const spanish = (state?.lang ?? '').toLowerCase().startsWith('es')
+  const voice = String((spanish ? settings.voiceSpanish : settings.voiceEnglish) ?? '')
+  engine.textContent = voice ? `${name} · ${voice}` : name
+}
 
 function render(next: PlayerState): void {
   state = next
@@ -100,6 +117,15 @@ function render(next: PlayerState): void {
     next.status === 'playing' ? 'Reading' : next.status === 'paused' ? 'Paused' : next.status === 'loading' ? 'Preparing' : 'Ready'
   counter.textContent =
     next.status === 'idle' || !next.total ? '' : `${Math.min(next.index + 1, next.total)} / ${next.total}`
+  langLabel.textContent = next.total
+    ? `${next.lang.toUpperCase()}${next.langSource === 'detected' ? ' · auto' : ''}`
+    : ''
+  langLabel.title =
+    next.langSource === 'detected'
+      ? 'Language detected from the text. Set `lang:` in the frontmatter to override it.'
+      : next.langSource === 'frontmatter'
+        ? 'Language from the file frontmatter.'
+        : 'Language from settings.'
   playLabel.textContent = busy ? 'Pause' : next.status === 'paused' ? 'Resume' : 'Play'
   play.firstChild!.textContent = busy ? '❙❙' : '▶'
   progress.style.width = next.total ? `${Math.round((next.index / next.total) * 100)}%` : '0'
@@ -112,6 +138,7 @@ function render(next: PlayerState): void {
     excerpt.classList.add('quiet')
   }
   document.title = busy || next.status === 'paused' ? `Listening — ${next.index + 1}/${next.total}` : 'Listen'
+  describe()
 }
 
 /** The worker reads the newest text it was given; this keeps that text current without waiting
@@ -138,7 +165,7 @@ function push(now = false): void {
   }
 }
 
-async function control(action: 'toggle' | 'play' | 'pause' | 'stop' | 'restart'): Promise<void> {
+async function control(action: ControlAction): Promise<void> {
   push(true)
   try {
     render(await orca.plugin.request('readAloud.control', { action }))
@@ -155,6 +182,12 @@ document.addEventListener('keydown', (event) => {
   if (event.code === 'Space' || event.key === ' ') {
     event.preventDefault()
     void control('toggle')
+  } else if (event.key === 'ArrowRight' && event.altKey) {
+    event.preventDefault()
+    void control('next-section')
+  } else if (event.key === 'ArrowLeft' && event.altKey) {
+    event.preventDefault()
+    void control('prev-section')
   }
 })
 
@@ -165,12 +198,12 @@ doc.onReplace(() => {
 
 orca.plugin.on('readAloud.state', render)
 
-const settings = await orca.settings.get()
-const voice = String(settings.voiceEnglish ?? '')
-engine.textContent = `${String(settings.engine ?? 'kokoro')}${voice ? ` · ${voice}` : ''}`
-orca.settings.onDidChange(() => void orca.settings.get().then((next) => {
-  engine.textContent = `${String(next.engine ?? 'kokoro')}${next.voiceEnglish ? ` · ${String(next.voiceEnglish)}` : ''}`
-}))
+const refreshSettings = async (): Promise<void> => {
+  settings = await orca.settings.get()
+  describe()
+}
+await refreshSettings()
+orca.settings.onDidChange(() => void refreshSettings())
 
 push(true)
 render(await orca.plugin.request('readAloud.state'))

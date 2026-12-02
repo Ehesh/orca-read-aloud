@@ -2,25 +2,35 @@
 
 export type PlayerStatus = 'idle' | 'loading' | 'playing' | 'paused'
 
+/** Where the voice language came from, so the view can say why it speaks Spanish or English. */
+export type LangSource = 'frontmatter' | 'detected' | 'default'
+
 export type PlayerState = {
   status: PlayerStatus
-  /** 0-based index of the paragraph being read. */
+  /** 0-based index of the chunk being read. */
   index: number
   total: number
-  /** First words of the paragraph being read, for the view. */
+  /** First words of the chunk being read, for the view. */
   excerpt: string
   lang: string
+  langSource: LangSource
   error: string | null
 }
+
+export type ControlAction =
+  | 'toggle'
+  | 'play'
+  | 'pause'
+  | 'stop'
+  | 'restart'
+  | 'next-section'
+  | 'prev-section'
 
 declare module 'orca' {
   interface PluginRequests {
     /** The document the Listen view is showing. The newest one wins. */
     'readAloud.doc': { input: { text: string; lang?: string }; output: PlayerState }
-    'readAloud.control': {
-      input: { action: 'toggle' | 'play' | 'pause' | 'stop' | 'restart' }
-      output: PlayerState
-    }
+    'readAloud.control': { input: { action: ControlAction }; output: PlayerState }
     'readAloud.state': { output: PlayerState }
   }
   interface PluginPanelEvents {

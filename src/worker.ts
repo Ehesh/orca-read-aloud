@@ -7,8 +7,8 @@ import { join } from 'node:path'
 import type { OrcaWorkerApi } from 'orca/worker'
 import { commandFor, ENGINES, synthesize, type EngineName } from './engine'
 import { MpvPlayer } from './player'
-import { chunks, frontmatterLang } from './text'
-import type { PlayerState } from './protocol'
+import { chunkParts, detectLang, frontmatterLang, type Chunk } from './text'
+import type { ControlAction, LangSource, PlayerState } from './protocol'
 
 type Settings = {
   engine: EngineName
@@ -17,11 +17,20 @@ type Settings = {
   voiceEnglish: string
   voiceSpanish: string
   defaultLang: string
+  autoDetect: boolean
   speed: number
   skipCode: boolean
 }
 
-const IDLE: PlayerState = { status: 'idle', index: 0, total: 0, excerpt: '', lang: 'en', error: null }
+const IDLE: PlayerState = {
+  status: 'idle',
+  index: 0,
+  total: 0,
+  excerpt: '',
+  lang: 'en',
+  langSource: 'default',
+  error: null,
+}
 
 const excerpt = (text: string): string => (text.length > 240 ? `${text.slice(0, 237)}…` : text)
 
@@ -52,6 +61,7 @@ async function readSettings(orca: OrcaWorkerApi): Promise<Settings> {
     voiceEnglish: text('voiceEnglish', 'af_heart'),
     voiceSpanish: text('voiceSpanish', 'em_alex'),
     defaultLang: text('defaultLang', 'en'),
+    autoDetect: raw.autoDetect !== false,
     speed: Math.min(2, Math.max(0.5, number('speed', 1))),
     skipCode: raw.skipCode !== false,
   }
@@ -61,8 +71,9 @@ class Reader {
   private settings: Settings | null = null
   private state: PlayerState = { ...IDLE }
   private text = ''
-  private parts: string[] = []
+  private parts: Chunk[] = []
   private lang = 'en'
+  private langSource: LangSource = 'default'
   private generation = 0
   private paused = false
   private wake: (() => void) | null = null
@@ -80,7 +91,7 @@ class Reader {
     this.settings = await readSettings(this.orca)
     if (this.text) {
       // A voice or engine change applies from the next chunk; the place is kept.
-      this.parts = chunks(this.text, 420, { skipCode: this.settings.skipCode })
+      this.parts = chunkParts(this.text, 420, { skipCode: this.settings.skipCode })
       this.cache.clear()
       this.state = { ...this.state, total: this.parts.length }
       this.publish(this.state)
@@ -96,21 +107,43 @@ class Reader {
   load(text: string, lang?: string): PlayerState {
     this.text = text
     const settings = this.settings
-    this.parts = settings ? chunks(text, 420, { skipCode: settings.skipCode }) : []
-    this.lang = lang || frontmatterLang(text) || settings?.defaultLang || 'en'
+    this.parts = settings ? chunkParts(text, 420, { skipCode: settings.skipCode }) : []
+    const decided = this.decideLang(text, lang)
+    this.lang = decided.lang
+    this.langSource = decided.source
     this.cache.clear()
     const last = Math.max(0, this.parts.length - 1)
     this.state = {
       ...this.state,
       total: this.parts.length,
       lang: this.lang,
+      langSource: this.langSource,
       index: this.state.status === 'idle' ? 0 : Math.min(this.state.index, last),
     }
     this.publish(this.state)
     return this.state
   }
 
-  async control(action: 'toggle' | 'play' | 'pause' | 'stop' | 'restart'): Promise<PlayerState> {
+  /** Frontmatter wins because the author said it out loud; then the words themselves; then the
+   *  setting. A Spanish file with no frontmatter must not be read by an English voice. */
+  private decideLang(text: string, explicit?: string): { lang: string; source: LangSource } {
+    if (explicit) {
+      return { lang: explicit, source: 'frontmatter' }
+    }
+    const declared = frontmatterLang(text)
+    if (declared) {
+      return { lang: declared, source: 'frontmatter' }
+    }
+    if (this.settings?.autoDetect !== false) {
+      const detected = detectLang(text)
+      if (detected) {
+        return { lang: detected, source: 'detected' }
+      }
+    }
+    return { lang: this.settings?.defaultLang || 'en', source: 'default' }
+  }
+
+  async control(action: ControlAction): Promise<PlayerState> {
     switch (action) {
       case 'play':
         await this.play()
@@ -123,8 +156,17 @@ class Reader {
         break
       case 'restart':
         await this.stop()
+        await this.seek(0)
         await this.play()
         break
+      case 'next-section':
+      case 'prev-section': {
+        const target = this.sectionTarget(action === 'next-section' ? 1 : -1)
+        if (target !== null) {
+          await this.seek(target)
+        }
+        break
+      }
       case 'toggle':
         if (this.state.status === 'playing' || this.state.status === 'loading') {
           await this.pause()
@@ -138,6 +180,27 @@ class Reader {
     return this.state
   }
 
+  /** The first chunk of the next section, or of the previous one; null when there is none. */
+  private sectionTarget(direction: 1 | -1): number | null {
+    const from = this.state.index
+    const current = this.parts[from]?.section ?? 0
+    if (direction === 1) {
+      const hit = this.parts.findIndex((part, index) => index > from && part.section > current)
+      return hit === -1 ? null : hit
+    }
+    for (let index = from - 1; index >= 0; index -= 1) {
+      if (this.parts[index].section < current) {
+        const section = this.parts[index].section
+        let start = index
+        while (start > 0 && this.parts[start - 1].section === section) {
+          start -= 1
+        }
+        return start
+      }
+    }
+    return from > 0 ? 0 : null
+  }
+
   private async play(): Promise<void> {
     if (!this.parts.length) {
       await this.fail(new Error('There is nothing to read. Open a markdown file in the Listen view first.'))
@@ -149,9 +212,44 @@ class Reader {
     this.paused = false
     this.cache.clear()
     this.abort = new AbortController()
-    this.state = { ...this.state, status: 'loading', index: 0, error: null, total: this.parts.length }
+    const index = Math.min(this.state.index, this.parts.length - 1)
+    this.state = {
+      ...this.state,
+      status: 'loading',
+      index,
+      excerpt: excerpt(this.parts[index].text),
+      error: null,
+      total: this.parts.length,
+    }
     this.publish(this.state)
     void this.run(generation)
+  }
+
+  /** Move the reading head. While speaking this restarts the loop from `index`, which is how a
+   *  section jump skips the rest of a section instead of waiting for it. */
+  private async seek(index: number): Promise<void> {
+    if (!this.parts.length) {
+      return
+    }
+    const at = Math.min(Math.max(0, index), this.parts.length - 1)
+    const idle = this.state.status === 'idle'
+    this.abort?.abort()
+    await this.player.stop()
+    this.generation += 1
+    this.cache.clear()
+    this.state = {
+      ...this.state,
+      index: at,
+      excerpt: excerpt(this.parts[at].text),
+      error: null,
+      status: idle ? 'idle' : this.paused ? 'paused' : 'loading',
+    }
+    this.publish(this.state)
+    if (idle) {
+      return
+    }
+    this.abort = new AbortController()
+    void this.run(this.generation)
   }
 
   private async run(generation: number): Promise<void> {
@@ -161,7 +259,7 @@ class Reader {
       if (generation !== this.generation) {
         return
       }
-      this.state = { ...this.state, status: 'loading', index, excerpt: excerpt(this.parts[index]) }
+      this.state = { ...this.state, status: 'loading', index, excerpt: excerpt(this.parts[index].text) }
       this.publish(this.state)
       const audio = await this.audio(index, generation)
       if (generation !== this.generation || !audio) {
@@ -183,7 +281,7 @@ class Reader {
       this.state = { ...this.state, index: index + 1 }
     }
     if (generation === this.generation) {
-      this.state = { ...IDLE, total: this.parts.length, lang: this.lang }
+      this.state = { ...IDLE, total: this.parts.length, lang: this.lang, langSource: this.langSource }
       this.publish(this.state)
       await this.cleanup()
     }
@@ -223,7 +321,7 @@ class Reader {
         input,
         output,
       )
-      await synthesize(command, this.parts[index], input, this.abort?.signal)
+      await synthesize(command, this.parts[index].text, input, this.abort?.signal)
       return output
     } catch (error) {
       if (generation === this.generation) {
@@ -264,7 +362,7 @@ class Reader {
     wake?.()
     this.abort?.abort()
     await this.player.stop()
-    this.state = { ...IDLE, total: this.parts.length, lang: this.lang }
+    this.state = { ...IDLE, total: this.parts.length, lang: this.lang, langSource: this.langSource }
     this.publish(this.state)
     await this.cleanup()
   }
@@ -299,7 +397,13 @@ class Reader {
     this.generation += 1
     this.paused = false
     await this.player.stop()
-    this.state = { ...IDLE, total: this.parts.length, lang: this.lang, error: message }
+    this.state = {
+      ...IDLE,
+      total: this.parts.length,
+      lang: this.lang,
+      langSource: this.langSource,
+      error: message,
+    }
     this.publish(this.state)
     await this.cleanup()
     await this.orca.host
@@ -362,5 +466,11 @@ export default function activate(orca: OrcaWorkerApi): void {
   })
   orca.commands.register('readAloud.restart', async () => {
     await (await ready()).control('restart')
+  })
+  orca.commands.register('readAloud.nextSection', async () => {
+    await (await ready()).control('next-section')
+  })
+  orca.commands.register('readAloud.prevSection', async () => {
+    await (await ready()).control('prev-section')
   })
 }

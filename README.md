@@ -1,8 +1,10 @@
 # Read Aloud for Orca
 
-Listens to the markdown file you are editing. Open a file, pick **Listen** next to *Source*, and
-press play: the file is read to you paragraph by paragraph, with pause and resume, from a button in
-Orca's status bar or with a keyboard shortcut.
+Listens to the markdown or Quarto file you are editing. Open a file, pick **Listen** next to
+*Source*, and press play: the file is read to you paragraph by paragraph, with pause, resume and
+section jumps, from a button in Orca's status bar or with a keyboard shortcut.
+
+Markdown, Quarto (`.qmd`, `.rmd`), MDX and plain text all work.
 
 It is an Orca plugin: a custom editor view plus a small Node worker. Nothing leaves the machine
 unless you choose the Edge engine.
@@ -19,8 +21,8 @@ orca plugin dev load .             # or `orca plugin install .` for a copy Orca 
 The first command downloads about 116 MB (the int8 Kokoro model and its voices) into
 `~/.local/share/read-aloud`. It needs `uv` and `mpv`; both are in Omarchy already.
 
-Then, in a `.md` file, click **Listen** in the view switcher (the same place *Source* lives), and
-press **Play**.
+Then, in a `.md` or `.qmd` file, click **Listen** in the view switcher (the same place *Source*
+lives), and press **Play**.
 
 ## Reading it
 
@@ -30,20 +32,35 @@ press **Play**.
 | Status bar | `Read` → `3/17`, click to play or pause from anywhere |
 | `Mod+Alt+R` | Play / pause |
 | `Mod+Alt+Shift+R` | Stop |
+| `Mod+Alt+.` / `Mod+Alt+,` | Next / previous section |
 | `Space` | Play / pause while the Listen view has focus |
+| `Alt+→` / `Alt+←` | Next / previous section in the view |
 
 The audio lives in the plugin's worker, so switching back to *Source* to edit, or closing the view,
 does not stop it. Edit while it reads and it carries on from the paragraph it is on.
 
-The language comes from the file's frontmatter, so one document can be Spanish and the next English:
+**Tables** are not read cell by cell: the columns are said once, then each row on its own, so a row
+sounds like *"Juan, 40, Puebla"* instead of every cell running into one breath.
 
-```markdown
----
-lang: es
----
-```
+**Sections** are the file's headings: the `»` button (or `Mod+Alt+.`) skips to the start of the next
+one, mid-sentence if you want. The `«` button goes back.
 
-Without it, the default language from settings is used.
+**The voice follows the text.** In order:
+
+1. `lang:` in the frontmatter, because the author said so:
+
+   ```markdown
+   ---
+   lang: es
+   ---
+   ```
+
+2. the words themselves, when they are clearly Spanish or English (the view shows `ES · AUTO` when
+   it decided by itself) — a Spanish `.qmd` with no frontmatter is not read by an English voice;
+3. the default language from settings, when the text is too short or too mixed to call.
+
+Turn the middle step off with *Detect the language from the text* if you would rather always use
+the setting.
 
 ## Voices
 
@@ -85,7 +102,8 @@ Listen view (sandboxed frame)  --document text-->  worker (Node)
 status bar + keybindings  <---- state ---   worker
 ```
 
-- `src/text.ts` — markdown to speakable text and chunks (pure, tested)
+- `src/text.ts` — markdown to speakable text, tables to rows, chunks tagged with their section,
+  and the language guess (pure, tested)
 - `src/engine.ts` — engine presets as templates, quoting, stderr surfaced as a notification
 - `src/player.ts` — mpv over its JSON IPC socket, which is what makes pause real
 - `src/worker.ts` — the reader state machine; owns the audio so views can come and go
