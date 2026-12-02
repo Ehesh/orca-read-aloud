@@ -1,0 +1,100 @@
+/** mpv, driven over its JSON IPC socket, so pause/resume works on audio that is already playing
+ *  and the process outlives any frame or panel that asked for it. */
+
+import { spawn, type ChildProcess } from 'node:child_process'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { connect } from 'node:net'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+
+const delay = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms))
+
+async function waitForSocket(path: string, timeoutMs = 4000): Promise<void> {
+  const deadline = Date.now() + timeoutMs
+  while (Date.now() < deadline) {
+    try {
+      await send(path, { command: ['get_property', 'idle-active'] })
+      return
+    } catch {
+      await delay(40)
+    }
+  }
+  throw new Error('mpv did not answer on its control socket. Is mpv installed?')
+}
+
+function send(socket: string, payload: unknown): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const client = connect(socket)
+    client.on('connect', () => {
+      client.write(`${JSON.stringify(payload)}\n`)
+      client.end()
+      resolve()
+    })
+    client.on('error', reject)
+  })
+}
+
+export class MpvPlayer {
+  private child: ChildProcess | null = null
+  private socket: string | null = null
+  private exited: Promise<void> = Promise.resolve()
+
+  get playing(): boolean {
+    return this.child !== null
+  }
+
+  /** Starts the file and resolves once mpv answers, so a pause right after play lands. */
+  async start(wav: string): Promise<void> {
+    await this.stop()
+    const dir = await mkdtemp(join(tmpdir(), 'read-aloud-'))
+    const socket = join(dir, 'mpv.sock')
+    const child = spawn(
+      'mpv',
+      ['--no-video', '--really-quiet', '--no-terminal', '--no-config', '--keep-open=no', `--input-ipc-server=${socket}`, '--', wav],
+      { stdio: 'ignore' },
+    )
+    this.child = child
+    this.socket = socket
+    this.exited = new Promise<void>((resolve) => {
+      child.once('exit', () => {
+        if (this.child === child) {
+          this.child = null
+          this.socket = null
+        }
+        void rm(dir, { recursive: true, force: true })
+        resolve()
+      })
+      child.once('error', () => resolve())
+    })
+    await waitForSocket(socket)
+  }
+
+  /** Resolves when the file finished (or was stopped) — the worker's cue to speak the next one. */
+  whenDone(): Promise<void> {
+    return this.exited
+  }
+
+  async setPaused(paused: boolean): Promise<void> {
+    const socket = this.socket
+    if (!socket) {
+      return
+    }
+    try {
+      await send(socket, { command: ['set_property', 'pause', paused] })
+    } catch {
+      // The file ended between the click and the command: nothing left to pause.
+    }
+  }
+
+  async stop(): Promise<void> {
+    const child = this.child
+    if (!child) {
+      return
+    }
+    this.child = null
+    this.socket = null
+    child.kill('SIGTERM')
+    await Promise.race([this.exited, delay(400)])
+    child.kill('SIGKILL')
+  }
+}

@@ -1,0 +1,129 @@
+{
+  "manifestVersion": 2,
+  "id": "read-aloud",
+  "name": "Read Aloud",
+  "version": "0.1.0",
+  "description": "Listens to the markdown file you are editing: a Listen view with a transport, a status-bar play/pause, and a keybinding. The voice engine is a swappable command.",
+  "engines": {
+    "orca": ">=1.4.248"
+  },
+  "execution": "trusted-worker",
+  "pluginApi": 1,
+  "main": "src/worker.ts",
+  "contributes": {
+    "customEditors": [
+      {
+        "id": "listen",
+        "title": "Listen",
+        "extensions": [".md", ".markdown", ".mdx", ".txt"],
+        "entry": "src/editor.ts",
+        "priority": "option",
+        "frame": "isolated"
+      }
+    ],
+    "commands": [
+      {
+        "id": "readAloud.toggle",
+        "title": "Read Aloud: Play / Pause"
+      },
+      {
+        "id": "readAloud.stop",
+        "title": "Read Aloud: Stop"
+      },
+      {
+        "id": "readAloud.restart",
+        "title": "Read Aloud: Restart from the top"
+      }
+    ],
+    "keybindings": [
+      {
+        "command": "readAloud.toggle",
+        "key": "Mod+Alt+R"
+      },
+      {
+        "command": "readAloud.stop",
+        "key": "Mod+Alt+Shift+R"
+      }
+    ],
+    "statusBarItems": [
+      {
+        "id": "transport",
+        "icon": "play",
+        "text": "Read",
+        "tone": "neutral",
+        "tooltip": "Read Aloud — play the document open in the Listen view",
+        "command": "readAloud.toggle"
+      }
+    ],
+    "settings": [
+      {
+        "key": "engine",
+        "title": "Voice engine",
+        "description": "Which command turns text into audio. Presets cover the usual local engines; Custom runs your own command.",
+        "type": "string",
+        "default": "kokoro",
+        "enum": ["kokoro", "piper", "espeak-ng", "edge-tts", "custom"],
+        "enumLabels": ["Kokoro (local)", "Piper (local)", "espeak-ng (local)", "Edge TTS (cloud)", "Custom command"]
+      },
+      {
+        "key": "kokoroCommand",
+        "title": "Kokoro command",
+        "description": "Path to the Kokoro wrapper. scripts/install-kokoro.sh puts it in ~/.local/bin.",
+        "type": "string",
+        "default": "~/.local/bin/read-aloud-kokoro"
+      },
+      {
+        "key": "voiceEnglish",
+        "title": "English voice",
+        "description": "Kokoro voice name (af_heart, am_michael…), or a Piper .onnx model path, or an Edge voice id.",
+        "type": "string",
+        "default": "af_heart"
+      },
+      {
+        "key": "voiceSpanish",
+        "title": "Spanish voice",
+        "type": "string",
+        "default": "em_alex"
+      },
+      {
+        "key": "defaultLang",
+        "title": "Default language",
+        "description": "Used unless the file's frontmatter sets lang:.",
+        "type": "string",
+        "default": "en",
+        "enum": ["en", "es"],
+        "enumLabels": ["English", "Spanish"]
+      },
+      {
+        "key": "speed",
+        "title": "Speed",
+        "type": "number",
+        "default": 1,
+        "minimum": 0.5,
+        "maximum": 2
+      },
+      {
+        "key": "engineCommand",
+        "title": "Custom engine command",
+        "description": "Used when the engine is Custom. Placeholders: {in} text file, {out} wav path, {voice}, {lang}, {speed}.",
+        "type": "string",
+        "default": "",
+        "multiline": true
+      },
+      {
+        "key": "skipCode",
+        "title": "Skip code blocks",
+        "type": "boolean",
+        "default": true
+      }
+    ]
+  },
+  "capabilities": [
+    {
+      "kind": "settings:own"
+    },
+    {
+      "kind": "notifications:show"
+    }
+  ]
+}

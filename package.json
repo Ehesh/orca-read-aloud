@@ -1,0 +1,17 @@
+{
+  "name": "orca-read-aloud",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Read the markdown file you are editing in Orca out loud, with a play/pause button.",
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc -p .",
+    "test": "orca plugin test .",
+    "validate": "orca plugin validate .",
+    "kokoro": "bash scripts/install-kokoro.sh"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.2",
+    "typescript": "^5.7.2"
+  }
+}
