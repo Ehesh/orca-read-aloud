@@ -270,3 +270,25 @@ export function detectLang(text: string): string | undefined {
   }
   return undefined
 }
+
+/** Splits text into pieces of at most `max` bytes of UTF-8 without cutting a character in half.
+ *  Orca refuses any single plugin message over 65 KB, and a chapter of a thesis is bigger than
+ *  that, so the view sends the document in pieces and the worker joins them. */
+export function splitUtf8(text: string, max: number): string[] {
+  const encoder = new TextEncoder()
+  const pieces: string[] = []
+  let piece = ''
+  let bytes = 0
+  for (const character of text) {
+    const size = encoder.encode(character).length
+    if (bytes + size > max && piece.length > 0) {
+      pieces.push(piece)
+      piece = ''
+      bytes = 0
+    }
+    piece += character
+    bytes += size
+  }
+  pieces.push(piece)
+  return pieces
+}

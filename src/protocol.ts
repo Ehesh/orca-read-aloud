@@ -32,6 +32,11 @@ declare module 'orca' {
   interface PluginRequests {
     /** The document the Listen view is showing. The newest one wins. */
     'readAloud.doc': { input: { text: string; lang?: string }; output: PlayerState }
+    /** The same document, in pieces: Orca refuses any single plugin message over 65 KB. */
+    'readAloud.docPart': {
+      input: { id: string; part: number; of: number; text: string; lang?: string }
+      output: PlayerState
+    }
     'readAloud.control': { input: { action: ControlAction }; output: PlayerState }
     'readAloud.state': { output: PlayerState }
   }

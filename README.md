@@ -112,15 +112,34 @@ same settings drive every engine.
 Settings → Plugins → Read Aloud: engine, Kokoro command, English voice, Spanish voice, default
 language, speed, custom command, skip code blocks.
 
+## Dictation ducks it
+
+Superwhisper (and anything else that pauses "background audio") asks the session bus over MPRIS,
+and mpv does not answer: a browser tab does, which is why dictation stops a YouTube video and used
+to talk right over this. So the worker owns a small MPRIS player of its own,
+`org.mpris.MediaPlayer2.ReadAloud`, served by `scripts/mpris-bridge.py`:
+
+- start dictating → the player is told to pause → the reader pauses (the audio is mpv, paused
+  mid-chunk, not stopped)
+- stop dictating → it is told to play → reading carries on from the same sentence
+
+It needs `python3` with PyGObject (`gi`) and a session bus, both of which a desktop with a working
+dictation app already has. If either is missing the bridge says so once in `orca plugin logs` and
+reading still works — it just will not duck.
+
 ## How it works
 
 ```
-Listen view (sandboxed frame)  --document text-->  worker (Node)
+Listen view (sandboxed frame)  --document text, in <=48 KB pieces-->  worker (Node)
                                                     |  markdown -> plain text -> ~420-char chunks
                                                     |  engine command -> wav (prefetched one ahead)
                                                     |  mpv --input-ipc-server -> speakers
+                                                    |  MPRIS player -> dictation apps can pause it
 status bar + keybindings  <---- state ---   worker
 ```
+
+Orca refuses any single plugin message over 65 KB, so the view sends the document in pieces and the
+worker joins them; that is what lets a whole thesis chapter be read from inside Orca.
 
 - `src/text.ts` — markdown to speakable text, tables to rows, chunks tagged with their section,
   and the language guess (pure, tested)
@@ -128,6 +147,7 @@ status bar + keybindings  <---- state ---   worker
 - `src/player.ts` — mpv over its JSON IPC socket, which is what makes pause real
 - `src/worker.ts` — the reader state machine; owns the audio so views can come and go
 - `src/editor.ts` — the Listen view
+- `src/mpris.ts` + `scripts/mpris-bridge.py` — the MPRIS player dictation apps pause
 - `engines/kokoro.py` — the Kokoro wrapper the default engine calls
 
 ## Development

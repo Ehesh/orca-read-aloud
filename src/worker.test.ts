@@ -5,6 +5,9 @@ import { assert, describe, mockHost, mountWorker, test } from 'orca/testing'
 import { chunks } from './text'
 import * as worker from './worker'
 
+// No MPRIS in a test run: the bus name belongs to the plugin the person is actually using.
+process.env.READ_ALOUD_NO_MEDIA_SESSION = '1'
+
 /** The worker is mounted with a fake engine, so no model and no audio device are needed. */
 const mount = (settings: Record<string, string | number | boolean> = {}) =>
   mountWorker(worker, {
@@ -39,8 +42,36 @@ describe('the reader', () => {
     await orca.deactivate()
   })
 
-  test('reads the language from the frontmatter, and Spanish picks the Spanish voice', async () => {
+  test('a document arriving in pieces is joined back into one', async () => {
     const orca = await mount()
+    const middle = Math.floor(article.length / 2)
+    const first = await orca.request('readAloud.docPart', {
+      id: 'a',
+      part: 0,
+      of: 2,
+      text: article.slice(0, middle),
+    })
+    assert.equal(first.total, 0, 'half a document is not read')
+    const whole = await orca.request('readAloud.docPart', {
+      id: 'a',
+      part: 1,
+      of: 2,
+      text: article.slice(middle),
+    })
+    assert.equal(whole.total, chunks(article, 420).length)
+    await orca.deactivate()
+  })
+
+  test('a newer upload abandons the half it replaced', async () => {
+    const orca = await mount()
+    await orca.request('readAloud.docPart', { id: 'a', part: 0, of: 2, text: 'Viejo.' })
+    await orca.request('readAloud.docPart', { id: 'b', part: 0, of: 1, text: 'Nuevo texto.' })
+    const state = await orca.request('readAloud.state')
+    assert.equal(state.total, 1)
+    await orca.deactivate()
+  })
+
+  test('reads the language from the frontmatter, and Spanish picks the Spanish voice', async () => {    const orca = await mount()
     const spanish = await orca.request('readAloud.doc', { text: '---\nlang: es\n---\n\nHola.' })
     assert.equal(spanish.lang, 'es')
     const plain = await orca.request('readAloud.doc', { text: 'Hello.' })
@@ -192,6 +223,22 @@ describe('the reader', () => {
       await orca.request('readAloud.control', { action: 'stop' })
       await orca.deactivate()
     })
+  })
+
+  test('holding the shortcut does not flip the reader back on', async () => {
+    const orca = await mount()
+    await orca.request('readAloud.doc', { text: 'Some words to read out loud.' })
+    await orca.command('readAloud.toggle')
+    // A held key repeats: the second press arrives while the first is still settling.
+    await orca.command('readAloud.toggle')
+    await orca.command('readAloud.toggle')
+    const state = await orca.request('readAloud.state')
+    assert.ok(
+      state.status === 'loading' || state.status === 'playing',
+      `repeats of one press must not undo it, got ${state.status}`,
+    )
+    await orca.request('readAloud.control', { action: 'stop' })
+    await orca.deactivate()
   })
 
   test('the setting turns the save hook off', async () => {

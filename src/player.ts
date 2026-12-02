@@ -51,6 +51,9 @@ export class MpvPlayer {
   private child: ChildProcess | null = null
   private socket: string | null = null
   private exited: Promise<void> = Promise.resolve()
+  /** Remembered across files: a pause pressed while the next chunk is still being synthesised
+   *  must apply to the file that starts a moment later, not be lost in the gap. */
+  private wanted: boolean | null = null
 
   get playing(): boolean {
     return this.child !== null
@@ -82,6 +85,9 @@ export class MpvPlayer {
       child.once('error', () => resolve())
     })
     await waitForSocket(socket)
+    if (this.wanted) {
+      await this.setPaused(true)
+    }
   }
 
   /** Resolves when the file finished (or was stopped) — the worker's cue to speak the next one. */
@@ -90,6 +96,7 @@ export class MpvPlayer {
   }
 
   async setPaused(paused: boolean): Promise<void> {
+    this.wanted = paused
     const socket = this.socket
     if (!socket) {
       return

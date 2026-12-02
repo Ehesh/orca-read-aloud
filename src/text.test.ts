@@ -1,5 +1,5 @@
 import { assert, describe, test } from 'orca/testing'
-import { chunkParts, chunks, detectLang, frontmatterLang, paragraphs, plainText } from './text'
+import { chunkParts, chunks, detectLang, frontmatterLang, paragraphs, plainText, splitUtf8 } from './text'
 
 describe('plainText', () => {
   test('drops frontmatter, syntax and links but keeps the words', () => {
@@ -157,4 +157,28 @@ test('quarto furniture is not spoken', () => {
   assert.match(said, /Cómo leer/)
   assert.match(said, /Texto con una nota y una cita/)
   assert.match(said, /Dentro del callout/)
+})
+
+describe('splitUtf8', () => {
+  test('cuts only between characters, never inside one', () => {
+    const text = 'ñandú '.repeat(9000)
+    const pieces = splitUtf8(text, 48_000)
+    assert.ok(pieces.length > 1, `expected several pieces, got ${pieces.length}`)
+    for (const piece of pieces) {
+      assert.ok(new TextEncoder().encode(piece).length <= 48_000)
+    }
+    assert.equal(pieces.join(''), text)
+  })
+
+  test('keeps an empty document a single piece, so the worker still hears about it', () => {
+    assert.deepEqual(splitUtf8('', 48_000), [''])
+  })
+
+  test('splits a real chapter into a handful of pieces that rejoin exactly', () => {
+    const paragraph = 'La cocina tradicional michoacana se sostiene en el maíz y en el fuego, dice el texto. '
+    const chapter = paragraph.repeat(2000)
+    const pieces = splitUtf8(chapter, 48_000)
+    assert.ok(pieces.length >= 4 && pieces.length <= 6, `got ${pieces.length} pieces`)
+    assert.equal(pieces.join(''), chapter)
+  })
 })

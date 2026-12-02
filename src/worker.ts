@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import type { OrcaWorkerApi } from 'orca/worker'
 import { commandFor, ENGINES, synthesize, type EngineName } from './engine'
+import { MediaSession } from './mpris'
 import { MpvPlayer } from './player'
 import { chunkParts, detectLang, frontmatterLang, type Chunk } from './text'
 import type { ControlAction, LangSource, PlayerState } from './protocol'
@@ -34,9 +35,12 @@ const IDLE: PlayerState = {
   error: null,
 }
 
+/** One per worker. Tests and headless runs say no, so a test never fights the real plugin for the
+ *  bus name dictation apps look for. */
+const media = new MediaSession(process.env.READ_ALOUD_NO_MEDIA_SESSION !== '1')
+
 /** Files Orca's own editor can save that are worth reading out loud. A save of anything else
- *  (a .ts, a .json) never becomes the thing being read. */
-const READABLE = /\.(md|markdown|mdx|qmd|rmd|txt)$/i
+ *  (a .ts, a .json) never becomes the thing being read. */const READABLE = /\.(md|markdown|mdx|qmd|rmd|txt)$/i
 
 /** Kokoro's own codes; anything else is passed through so custom engines see the real tag. */
 const kokoroLang = (lang: string): string => {
@@ -87,6 +91,8 @@ class Reader {
    *  keyboard can always mean "the file I am writing in". */
   private saved: { path: string; text: string } | null = null
   private hasDoc = false
+  /** A document arriving in pieces, because a single plugin message may not exceed 65 KB. */
+  private upload: { id: string; of: number; got: string[] } | null = null
   private parts: Chunk[] = []
   private lang = 'en'
   private langSource: LangSource = 'default'
@@ -125,6 +131,21 @@ class Reader {
     this.file = null
     this.hasDoc = true
     return this.apply(text, lang)
+  }
+
+  /** A document in pieces. Orca refuses any single plugin message over 65 KB, and a chapter is
+   *  bigger than that; the pieces are joined here and only then read. */
+  part(id: string, index: number, of: number, text: string, lang?: string): PlayerState {
+    if (!this.upload || this.upload.id !== id) {
+      this.upload = { id, of, got: [] }
+    }
+    this.upload.got[index] = text
+    if (this.upload.got.filter((piece) => typeof piece === 'string').length < of) {
+      return this.state
+    }
+    const whole = this.upload.got.join('')
+    this.upload = null
+    return this.load(whole, lang)
   }
 
   /** The save hook's path: Orca's own editor keeps its text to itself, but a save hands us the
@@ -218,7 +239,19 @@ class Reader {
     await this.readTargetFromDisk()
   }
 
+  /** Holding a shortcut sends it more than once, and each repeat would flip the reader back:
+   *  a person pressing play-or-pause in a hurry gets silence and cannot tell why. */
+  private static readonly TOGGLE_SETTLE_MS = 350
+  private lastToggle = 0
+
   async control(action: ControlAction, source: 'view' | 'key' = 'view'): Promise<PlayerState> {
+    if (source === 'key' && action === 'toggle') {
+      const now = Date.now()
+      if (now - this.lastToggle < Reader.TOGGLE_SETTLE_MS) {
+        return this.state
+      }
+      this.lastToggle = now
+    }
     if (source === 'key' && this.state.status === 'idle' && (action === 'play' || action === 'toggle')) {
       await this.takeSavedFile()
     }
@@ -545,8 +578,16 @@ export default function activate(orca: OrcaWorkerApi): void {
   let reader: Reader | null = null
   let starting: Promise<Reader> | null = null
 
+  // Dictation apps ask the session bus to pause whatever is playing; this answers for us.
+  media.onAction((action) => {
+    void ready().then((it) => it.control(action))
+  })
+
   const publish = (state: PlayerState): void => {
     orca.panels.post('readAloud.state', state)
+    media.setStatus(
+      state.status === 'playing' || state.status === 'loading' ? 'Playing' : state.status === 'paused' ? 'Paused' : 'Stopped',
+    )
     const busy = state.status === 'playing' || state.status === 'loading'
     void orca.host
       .call('statusBar.update', {
@@ -585,6 +626,9 @@ export default function activate(orca: OrcaWorkerApi): void {
   void ready().then(() => orca.settings.onDidChange(() => void ready().then((it) => it.refreshSettings())))
 
   orca.panels.handle('readAloud.doc', async ({ text, lang }) => (await ready()).load(text, lang))
+  orca.panels.handle('readAloud.docPart', async ({ id, part, of, text, lang }) =>
+    (await ready()).part(id, part, of, text, lang),
+  )
   orca.panels.handle('readAloud.control', async ({ action }) => (await ready()).control(action))
   orca.panels.handle('readAloud.state', async () => (await ready()).current)
 
@@ -613,4 +657,9 @@ export default function activate(orca: OrcaWorkerApi): void {
   orca.commands.register('readAloud.prevSection', async () => {
     await (await ready()).control('prev-section', 'key')
   })
+}
+
+/** A worker that stops must not leave an MPRIS player claiming to be paused for a dictation app. */
+export async function deactivate(): Promise<void> {
+  await media.stop()
 }

@@ -6,6 +6,7 @@
  *  audio itself lives in the worker, so switching back to Source keeps it playing. */
 
 import type { ControlAction, PlayerState } from './protocol'
+import { splitUtf8 } from './text'
 
 const el = <K extends keyof HTMLElementTagNameMap>(
   tag: K,
@@ -166,37 +167,61 @@ function render(next: PlayerState): void {
   describe()
 }
 
+/** Orca refuses any single plugin message over 65 KB, and a thesis chapter is nearly twice that,
+ *  so the document travels in pieces of at most 48 KB of UTF-8. */
+const PART_BYTES = 48_000
+
 /** The worker reads the newest text it was given; this keeps that text current without waiting
  *  for a keystroke to reach it. */
 let pending: ReturnType<typeof setTimeout> | null = null
-function push(now = false): void {
+let uploads = 0
+
+async function send(text: string): Promise<void> {
+  const pieces = splitUtf8(text, PART_BYTES)
+  const id = `${Date.now()}-${++uploads}`
+  let state: PlayerState | null = null
+  for (let index = 0; index < pieces.length; index++) {
+    state = await orca.plugin.request('readAloud.docPart', {
+      id,
+      part: index,
+      of: pieces.length,
+      text: pieces[index],
+    })
+  }
+  if (state) {
+    render(state)
+  }
+}
+
+/** `background` sends wait for a pause in typing and retry while the plugin is still being
+ *  approved; `now` sends immediately and once, because a control press must not wait. */
+function push(now = false, background = true): Promise<void> {
   if (pending) {
     clearTimeout(pending)
     pending = null
   }
-  const send = (attempt = 0): void => {
-    pending = null
-    orca.plugin
-      .request('readAloud.doc', { text: doc.value })
-      .then(render)
-      .catch((cause: unknown) => {
-        error.textContent = cause instanceof Error ? cause.message : String(cause)
-        // A plugin still waiting for approval refuses every call; it becomes reachable a moment
-        // later, and a tab that gave up would read the previous file for the rest of the day.
-        if (attempt < 6) {
-          pending = setTimeout(() => send(attempt + 1), 400)
-        }
-      })
+  const attempt = (left: number): void => {
+    void send(doc.value).catch((cause: unknown) => {
+      error.textContent = cause instanceof Error ? cause.message : String(cause)
+      // A plugin still waiting for approval refuses every call; it becomes reachable a moment
+      // later, and a tab that gave up would read the previous file for the rest of the day.
+      if (left > 0) {
+        pending = setTimeout(() => attempt(left - 1), 400)
+      }
+    })
   }
   if (now) {
-    send()
-  } else {
-    pending = setTimeout(() => send(), 300)
+    return send(doc.value).catch((cause: unknown) => {
+      error.textContent = cause instanceof Error ? cause.message : String(cause)
+    })
   }
+  pending = setTimeout(() => attempt(background ? 6 : 0), 300)
+  return Promise.resolve()
 }
 
 async function control(action: ControlAction): Promise<void> {
-  push(true)
+  // The document must land before the press, or play starts on the words from the last file.
+  await push(true, false)
   try {
     render(await orca.plugin.request('readAloud.control', { action }))
   } catch (cause) {
