@@ -257,7 +257,13 @@ class Reader {
     }
     switch (action) {
       case 'play':
-        await this.play()
+        // A dictation app that paused us sends Play, not Toggle: carry on from the same sentence.
+        // Repeated Play while it is already speaking is how a media bridge retries, and restarting
+        // the paragraph for each one is what makes the fans spin.
+        if (this.state.status === 'playing' || this.state.status === 'loading') {
+          break
+        }
+        await (this.state.status === 'paused' ? this.resume() : this.play())
         break
       case 'pause':
         await this.pause()
@@ -421,7 +427,13 @@ class Reader {
       }
       this.state = { ...this.state, status: 'playing' }
       this.publish(this.state)
-      await this.player.start(audio)
+      await this.player.start(audio, this.paused)
+      if (this.paused && generation === this.generation) {
+        // Paused while this paragraph was being written to disk: say so, instead of claiming to
+        // play a file that is sitting there silent.
+        this.state = { ...this.state, status: 'paused' }
+        this.publish(this.state)
+      }
       await this.player.whenDone()
       if (generation !== this.generation) {
         return

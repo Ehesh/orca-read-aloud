@@ -60,7 +60,12 @@ export class MpvPlayer {
   }
 
   /** Starts the file and resolves once mpv answers, so a pause right after play lands. */
-  async start(wav: string): Promise<void> {
+  /** `paused` carries the reader's state into the new file: a pause pressed while the next
+   *  paragraph was still synthesising belongs to this file, not to the one that just ended. It
+   *  also clears the flag, so a pause from the previous paragraph can never start this one muted
+   *  and leave `whenDone()` waiting forever. */
+  async start(wav: string, paused = false): Promise<void> {
+    this.wanted = paused
     await this.stop()
     const dir = await mkdtemp(join(tmpdir(), 'read-aloud-'))
     const socket = join(dir, 'mpv.sock')

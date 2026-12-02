@@ -241,6 +241,19 @@ describe('the reader', () => {
     await orca.deactivate()
   })
 
+  test('Play after a dictation pause carries on instead of staying silent', async () => {
+    const orca = await mount()
+    await orca.request('readAloud.doc', { text: 'A sentence to read. ' + 'More words here. '.repeat(20) })
+    await orca.request('readAloud.control', { action: 'play' })
+    // Superwhisper pauses every MPRIS player it can see, then sends Play when it is done.
+    await orca.request('readAloud.control', { action: 'pause' })
+    assert.equal((await orca.request('readAloud.state')).status, 'paused')
+    const resumed = await orca.request('readAloud.control', { action: 'play' })
+    assert.notEqual(resumed.status, 'paused', 'Play must resume, not leave the reader paused')
+    await orca.request('readAloud.control', { action: 'stop' })
+    await orca.deactivate()
+  })
+
   test('the setting turns the save hook off', async () => {
     await withFile('notes.md', 'Some words.', async (path) => {
       const orca = await mount({ followSaveHook: false })
