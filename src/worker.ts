@@ -129,8 +129,10 @@ class Reader {
     if (!READABLE.test(path)) {
       return null
     }
-    const busy = this.state.status !== 'idle'
-    if (busy && this.file !== path) {
+    // Never swap the text under a sentence that is being spoken; paused or idle is fair game,
+    // because that is exactly the moment a person edits in Orca's editor and comes back.
+    const speaking = this.state.status === 'playing' || this.state.status === 'loading'
+    if (speaking && this.file !== path) {
       return null
     }
     this.target = { kind: 'file', path, text }
