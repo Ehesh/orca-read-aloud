@@ -13,10 +13,22 @@ note in the paragraph you are hearing, play on.
 It is an Orca plugin: a custom editor view plus a small Node worker. Nothing leaves the machine
 unless you choose the Edge engine.
 
+Everything runs locally by default: the model, the audio, and the text. There is no account, no
+telemetry, and no network call in the default setup.
+
+## Requirements
+
+- Orca `1.4.248` or newer
+- `mpv` (playback, and the way pause is real)
+- `uv` and `python3.12` — only for the Kokoro engine
+- `python3` with PyGObject — only for dictation ducking (see below)
+
+Omarchy, and most desktops that already have a dictation app, have all of this.
+
 ## Install
 
 ```bash
-git clone <this repo> ~/src/orca-read-aloud
+git clone https://github.com/Ehesh/orca-read-aloud ~/src/orca-read-aloud
 cd ~/src/orca-read-aloud
 bash scripts/install-kokoro.sh     # once: Python 3.12 venv + Kokoro model + wrapper
 orca plugin dev load .             # or `orca plugin install .` for a copy Orca owns
@@ -168,3 +180,15 @@ release from a clean clone.
 - One document is read at a time: the newest Listen view wins.
 - Audio is synthesised per chunk, so the very first chunk waits for the model to load (~2–4 s).
 - Pause holds the current chunk; the next one is synthesised when you resume.
+- The voice is chosen once per document, not per sentence: an English article quoting Spanish is
+  read entirely in one voice. `TODO.md` has the shape of the fix.
+- The rich editor's unsaved buffer is invisible to plugins, so the shortcuts read the file from
+  disk. Save once with `Ctrl+S` and autosave takes it from there.
+
+## License
+
+MIT — see [LICENSE](LICENSE). Do what you like with it.
+
+Kokoro's model and voices are downloaded separately by `scripts/install-kokoro.sh` and are not
+part of this repository; they are Apache-2.0, from
+[kokoro-onnx](https://github.com/thewh1teagle/kokoro-onnx).

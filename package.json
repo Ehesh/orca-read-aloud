@@ -1,8 +1,7 @@
 {
   "name": "orca-read-aloud",
-  "version": "0.1.0",
-  "private": true,
-  "description": "Read the markdown file you are editing in Orca out loud, with a play/pause button.",
+  "version": "0.4.1",
+  "description": "Read the markdown or Quarto file you are editing aloud, from inside Orca.",
   "type": "module",
   "scripts": {
     "typecheck": "tsc -p .",
@@ -13,5 +12,23 @@
   "devDependencies": {
     "@types/node": "^22.10.2",
     "typescript": "^5.7.2"
+  },
+  "license": "MIT",
+  "keywords": [
+    "orca-plugin",
+    "orca",
+    "tts",
+    "text-to-speech",
+    "kokoro",
+    "markdown",
+    "quarto"
+  ],
+  "homepage": "https://github.com/Ehesh/orca-read-aloud#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Ehesh/orca-read-aloud.git"
+  },
+  "bugs": {
+    "url": "https://github.com/Ehesh/orca-read-aloud/issues"
   }
 }
