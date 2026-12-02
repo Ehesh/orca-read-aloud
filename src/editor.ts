@@ -174,19 +174,24 @@ function push(now = false): void {
     clearTimeout(pending)
     pending = null
   }
-  const send = (): void => {
+  const send = (attempt = 0): void => {
     pending = null
     orca.plugin
       .request('readAloud.doc', { text: doc.value })
       .then(render)
       .catch((cause: unknown) => {
         error.textContent = cause instanceof Error ? cause.message : String(cause)
+        // A plugin still waiting for approval refuses every call; it becomes reachable a moment
+        // later, and a tab that gave up would read the previous file for the rest of the day.
+        if (attempt < 6) {
+          pending = setTimeout(() => send(attempt + 1), 400)
+        }
       })
   }
   if (now) {
     send()
   } else {
-    pending = setTimeout(send, 300)
+    pending = setTimeout(() => send(), 300)
   }
 }
 
@@ -235,6 +240,10 @@ doc.onReplace((value) => {
 
 orca.plugin.on('readAloud.state', render)
 
+// Clicking into this view means the person wants this file: take the reader back from whatever
+// other tab handed it words last.
+window.addEventListener('focus', () => push(true))
+
 const refreshSettings = async (): Promise<void> => {
   settings = await orca.settings.get()
   describe()
@@ -242,5 +251,31 @@ const refreshSettings = async (): Promise<void> => {
 await refreshSettings()
 orca.settings.onDidChange(() => void refreshSettings())
 
-push(true)
-render(await orca.plugin.request('readAloud.state'))
+// Opening this view must not steal the worker away from a tab that is already reading: borrow
+// the state it has, and only hand over this file when the worker has nothing at all.
+async function adopt(attempt = 0): Promise<void> {
+  try {
+    const current = await orca.plugin.request('readAloud.state')
+    render(current)
+    if (!current.total) {
+      push(true)
+    }
+  } catch (cause) {
+    error.textContent = cause instanceof Error ? cause.message : String(cause)
+    if (attempt < 6) {
+      setTimeout(() => void adopt(attempt + 1), 400)
+    }
+  }
+}
+await adopt()
+
+// After a worker reload (or a restart) nothing is loaded any more: put this file back.
+setInterval(() => {
+  if (!state || state.total) {
+    return
+  }
+  orca.plugin
+    .request('readAloud.state')
+    .then((current) => (current.total ? render(current) : push(true)))
+    .catch(() => undefined)
+}, 5000)

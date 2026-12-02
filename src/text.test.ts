@@ -130,3 +130,31 @@ describe('chunks', () => {
     assert.deepEqual(paragraphs('   \n\n\t'), [])
   })
 })
+
+test('frontmatter is not read as headings and prose', () => {
+  const doc = ['---', 'title: "Marco teórico"', "# a note to quarto", 'format: docx', '', '---', '', '# Title', '', 'Body text here.'].join('\n')
+  const parts = chunkParts(doc, 420)
+  assert.equal(parts[0].text, 'Title')
+  assert.ok(!parts.some((part) => /quarto|title:/.test(part.text)))
+})
+
+test('quarto furniture is not spoken', () => {
+  const doc = [
+    '# Cómo leer {.unnumbered}',
+    '',
+    'Texto con una nota[^1] y una cita [@smith2020, 12].',
+    '',
+    '::: {.callout-note}',
+    'Dentro del callout.',
+    ':::',
+    '',
+    '{{< include parte2.qmd >}}',
+    '',
+    '[^1]: La nota.',
+  ].join('\n')
+  const said = plainText(doc)
+  assert.ok(!/\{|\.unnumbered|:::|\{\{|\[\^|@smith/.test(said), said)
+  assert.match(said, /Cómo leer/)
+  assert.match(said, /Texto con una nota y una cita/)
+  assert.match(said, /Dentro del callout/)
+})

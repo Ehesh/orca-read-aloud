@@ -23,7 +23,7 @@ export function frontmatterLang(markdown: string): string | undefined {
 function dropFences(markdown: string): string {
   const kept: string[] = []
   let fence: string | null = null
-  for (const line of markdown.split(/\r?\n/)) {
+  for (const line of markdown.replace(FRONTMATTER, '').split(/\r?\n/)) {
     const opening = /^[ \t]{0,3}(`{3,}|~{3,})/.exec(line)
     if (opening) {
       if (fence === null) {
@@ -92,6 +92,13 @@ export function plainText(markdown: string, options: TextOptions = {}): string {
   text = readTables(text)
   text = text.replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1')
   text = text.replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+  // Quarto/Pandoc furniture: heading attributes, callout fences, shortcodes, footnote and
+  // citation brackets. None of it is a word anyone wants said out loud.
+  text = text.replace(/^(\s{0,3}#{1,6}[ \t]+)(.*?)\s*\{[^}]*\}\s*$/gm, '$1$2')
+  text = text.replace(/^\s*:{3,}.*$/gm, '')
+  text = text.replace(/\{\{[<%][\s\S]*?[>%]\}\}/g, '')
+  text = text.replace(/\[\^[^\]]*\]/g, '')
+  text = text.replace(/\[(?:@|-[@])[^\]]*\]/g, '')
   text = text.replace(/^\s{0,3}#{1,6}[ \t]+/gm, '')
   text = text.replace(/^\s{0,3}>[ \t]?/gm, '')
   text = text.replace(/^\s{0,3}(?:[-*+]|\d+[.)])[ \t]+/gm, '')
@@ -157,6 +164,8 @@ function splitLong(paragraph: string, max: number): string[] {
  *  heading is kept apart from its body so it can be its own chunk: a section jump then lands on
  *  the title, and the view does not show a title glued to the first sentence. */
 function segments(markdown: string): { heading: string | null; body: string; section: number }[] {
+  // Frontmatter goes first: its YAML comments start with `#` and would otherwise be read as the
+  // document's first headings (`# 'glossary' alimenta el filtro...` is a note to Quarto, not a title).
   const out: { heading: string | null; body: string; section: number }[] = []
   let section = 0
   let heading: string | null = null
@@ -168,7 +177,7 @@ function segments(markdown: string): { heading: string | null; body: string; sec
       heading = null
     }
   }
-  for (const line of markdown.split(/\r?\n/)) {
+  for (const line of markdown.replace(FRONTMATTER, '').split(/\r?\n/)) {
     if (HEADING.test(line)) {
       flush()
       section += 1

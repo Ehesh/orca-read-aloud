@@ -83,6 +83,10 @@ class Reader {
     text: '',
   }
   private file: string | null = null
+  /** The last file Orca's own editor saved, kept even while a Listen view owns the target, so the
+   *  keyboard can always mean "the file I am writing in". */
+  private saved: { path: string; text: string } | null = null
+  private hasDoc = false
   private parts: Chunk[] = []
   private lang = 'en'
   private langSource: LangSource = 'default'
@@ -119,6 +123,7 @@ class Reader {
   load(text: string, lang?: string): PlayerState {
     this.target = { kind: 'doc', text }
     this.file = null
+    this.hasDoc = true
     return this.apply(text, lang)
   }
 
@@ -129,23 +134,31 @@ class Reader {
     if (!READABLE.test(path)) {
       return null
     }
-    // Never swap the text under a sentence that is being spoken; paused or idle is fair game,
-    // because that is exactly the moment a person edits in Orca's editor and comes back.
+    const changed = this.saved?.path !== path
+    this.saved = { path, text }
+    if (changed) {
+      // Which file the shortcut reads is otherwise only a tooltip; say it once, out loud.
+      void this.orca.host
+        .call('notifications.show', {
+          title: 'Read Aloud',
+          body: this.hasDoc
+            ? `Play and the shortcut now read ${basename(path)}`
+            : `Now reading ${basename(path)}`,
+        })
+        .catch(() => undefined)
+    }
+    // A Listen view that is open owns the target, so saving another file never pulls the words out
+    // from under it. With no view open, a save names what to read.
+    if (this.hasDoc) {
+      return null
+    }
     const speaking = this.state.status === 'playing' || this.state.status === 'loading'
     if (speaking && this.file !== path) {
       return null
     }
-    const changed = this.file !== path
     this.target = { kind: 'file', path, text }
     this.file = path
-    const state = this.apply(text)
-    if (changed) {
-      // The keys read a file now, and which one is otherwise only in the status bar's tooltip.
-      void this.orca.host
-        .call('notifications.show', { title: 'Read Aloud', body: `Now reading ${basename(path)}` })
-        .catch(() => undefined)
-    }
-    return state
+    return this.apply(text)
   }
 
   get followsSaveHook(): boolean {
@@ -193,7 +206,22 @@ class Reader {
     return { lang: this.settings?.defaultLang || 'en', source: 'default' }
   }
 
-  async control(action: ControlAction): Promise<PlayerState> {
+  /** The shortcut means "the file I am writing in": with a view open, the words it holds may be
+   *  some other tab entirely, so starting from idle goes back to the last file saved in Orca. */
+  private async takeSavedFile(): Promise<void> {
+    if (!this.saved) {
+      return
+    }
+    this.target = { kind: 'file', path: this.saved.path, text: this.saved.text }
+    this.file = this.saved.path
+    this.apply(this.saved.text)
+    await this.readTargetFromDisk()
+  }
+
+  async control(action: ControlAction, source: 'view' | 'key' = 'view'): Promise<PlayerState> {
+    if (source === 'key' && this.state.status === 'idle' && (action === 'play' || action === 'toggle')) {
+      await this.takeSavedFile()
+    }
     switch (action) {
       case 'play':
         await this.play()
@@ -571,18 +599,18 @@ export default function activate(orca: OrcaWorkerApi): void {
   })
 
   orca.commands.register('readAloud.toggle', async () => {
-    await (await ready()).control('toggle')
+    await (await ready()).control('toggle', 'key')
   })
   orca.commands.register('readAloud.stop', async () => {
-    await (await ready()).control('stop')
+    await (await ready()).control('stop', 'key')
   })
   orca.commands.register('readAloud.restart', async () => {
-    await (await ready()).control('restart')
+    await (await ready()).control('restart', 'key')
   })
   orca.commands.register('readAloud.nextSection', async () => {
-    await (await ready()).control('next-section')
+    await (await ready()).control('next-section', 'key')
   })
   orca.commands.register('readAloud.prevSection', async () => {
-    await (await ready()).control('prev-section')
+    await (await ready()).control('prev-section', 'key')
   })
 }

@@ -162,6 +162,38 @@ describe('the reader', () => {
     })
   })
 
+  test('the shortcut reads the file saved in Orca, not a document left in a Listen view', async () => {
+    await withFile('notes.md', 'Saved file, one paragraph.', async (path) => {
+      const orca = await mount()
+      // A Listen view for some other file is open and has handed its words over.
+      await orca.request('readAloud.doc', { text: 'The tutorial of the read aloud. '.repeat(4) })
+      await orca.hooks.fire('editor.save.before', { workspaceId: null, path, text: 'Saved file, one paragraph.' })
+      // Saving while a view is open does not yank the target; the shortcut does.
+      assert.equal((await orca.request('readAloud.state')).file, null)
+      await orca.command('readAloud.toggle')
+      const state = await orca.request('readAloud.state')
+      assert.equal(state.file, path)
+      assert.match(state.speaking, /Saved file/)
+      await orca.request('readAloud.control', { action: 'stop' })
+      await orca.deactivate()
+    })
+  })
+
+  test('a view playing when the shortcut is pressed keeps control', async () => {
+    await withFile('notes.md', 'Saved file, one paragraph.', async (path) => {
+      const orca = await mount()
+      await orca.hooks.fire('editor.save.before', { workspaceId: null, path, text: 'Saved file, one paragraph.' })
+      await orca.request('readAloud.doc', { text: 'Words in the listen view.' })
+      await orca.request('readAloud.control', { action: 'play' })
+      await orca.command('readAloud.toggle') // pause whatever is talking, do not switch files
+      const state = await orca.request('readAloud.state')
+      assert.equal(state.file, null)
+      assert.equal(state.status, 'paused')
+      await orca.request('readAloud.control', { action: 'stop' })
+      await orca.deactivate()
+    })
+  })
+
   test('the setting turns the save hook off', async () => {
     await withFile('notes.md', 'Some words.', async (path) => {
       const orca = await mount({ followSaveHook: false })
