@@ -9,6 +9,19 @@ import { join } from 'node:path'
 
 const delay = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms))
 
+/** Every player this process started. A worker that is reloaded or killed mid-read would leave
+ *  its mpv running and audible with nothing left to control it, so die with them. */
+const spawned = new Set<ChildProcess>()
+const killAll = (): void => {
+  for (const child of spawned) {
+    child.kill('SIGKILL')
+  }
+  spawned.clear()
+}
+process.once('exit', killAll)
+process.once('SIGTERM', killAll)
+process.once('SIGINT', killAll)
+
 async function waitForSocket(path: string, timeoutMs = 4000): Promise<void> {
   const deadline = Date.now() + timeoutMs
   while (Date.now() < deadline) {
@@ -53,10 +66,12 @@ export class MpvPlayer {
       ['--no-video', '--really-quiet', '--no-terminal', '--no-config', '--keep-open=no', `--input-ipc-server=${socket}`, '--', wav],
       { stdio: 'ignore' },
     )
+    spawned.add(child)
     this.child = child
     this.socket = socket
     this.exited = new Promise<void>((resolve) => {
       child.once('exit', () => {
+        spawned.delete(child)
         if (this.child === child) {
           this.child = null
           this.socket = null
@@ -96,5 +111,6 @@ export class MpvPlayer {
     child.kill('SIGTERM')
     await Promise.race([this.exited, delay(400)])
     child.kill('SIGKILL')
+    spawned.delete(child)
   }
 }

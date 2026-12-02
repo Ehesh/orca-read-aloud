@@ -1,5 +1,17 @@
 # To do
 
+## The file the rich editor is showing, without pressing Ctrl+S
+
+Orca's own editor keeps its buffer to itself and autosaves without going through a hook, so the
+only way Read Aloud learns which file to read is an explicit save (`editor.save.before` gives the
+path and the text). Two ways out, both outside this plugin:
+
+- **An editor read API** in Orca: ask for the focused editor's document, or a `editor.active` hook
+  that fires on autosave too. That is the real fix — one line here, no typing needed from the
+  person. Worth filing as a feature request.
+- **A path picker** in a panel, remembering the paths you choose. Works today with no Orca change,
+  but it is a file dialog where a keystroke should be.
+
 ## Mixed-language documents
 
 Right now the voice is chosen once per document: frontmatter `lang:`, else detection, else the

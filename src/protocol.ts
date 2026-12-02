@@ -14,6 +14,8 @@ export type PlayerState = {
   speaking: string
   lang: string
   langSource: LangSource
+  /** The file behind the words, when a save in Orca's own editor named one. */
+  file: string | null
   error: string | null
 }
 

@@ -40,6 +40,20 @@ lives), and press **Play**.
 | `Space` | Play / pause while the Listen view has focus |
 | `Alt+→` / `Alt+←` | Next / previous section in the view |
 
+## From Orca's own editor (the rich one too)
+
+A plugin cannot put a button inside Orca's built-in editor, and it cannot read that editor's buffer:
+Orca keeps it to itself. What it can do is hear **saves**. So `Ctrl+Alt+R` also works with the rich
+editor in front and no Listen tab open:
+
+1. Save the file once (`Ctrl+S`). The save hook hands over its path and text.
+2. From then on that file is what the keys read — off the disk, every time you press play, so an
+   edit you made a second ago is the thing you hear. The status bar tooltip names it.
+
+Orca's own autosave does not go through the hook, which is why the first `Ctrl+S` matters; after
+that, autosave and your typing are picked up from the file itself. Turn the setting **Follow the
+file you save** off if you only ever want the Listen view to decide.
+
 The audio lives in the plugin's worker, so switching back to *Source* to edit, or closing the view,
 does not stop it; `Mod+Alt+R` then plays or pauses from wherever the status bar says it is. Edits
 made in the Listen view are edits to the file, and reading carries on from the paragraph it is on

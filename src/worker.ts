@@ -1,9 +1,9 @@
 /** The reader lives here, not in the view: switching the Listen view off (or to Source) must not
  *  stop the audio, and the status-bar button must work with no view open at all. */
 
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import type { OrcaWorkerApi } from 'orca/worker'
 import { commandFor, ENGINES, synthesize, type EngineName } from './engine'
 import { MpvPlayer } from './player'
@@ -20,6 +20,7 @@ type Settings = {
   autoDetect: boolean
   speed: number
   skipCode: boolean
+  followSaveHook: boolean
 }
 
 const IDLE: PlayerState = {
@@ -29,8 +30,13 @@ const IDLE: PlayerState = {
   speaking: '',
   lang: 'en',
   langSource: 'default',
+  file: null,
   error: null,
 }
+
+/** Files Orca's own editor can save that are worth reading out loud. A save of anything else
+ *  (a .ts, a .json) never becomes the thing being read. */
+const READABLE = /\.(md|markdown|mdx|qmd|rmd|txt)$/i
 
 /** Kokoro's own codes; anything else is passed through so custom engines see the real tag. */
 const kokoroLang = (lang: string): string => {
@@ -62,6 +68,7 @@ async function readSettings(orca: OrcaWorkerApi): Promise<Settings> {
     autoDetect: raw.autoDetect !== false,
     speed: Math.min(2, Math.max(0.5, number('speed', 1))),
     skipCode: raw.skipCode !== false,
+    followSaveHook: raw.followSaveHook !== false,
   }
 }
 
@@ -69,6 +76,13 @@ class Reader {
   private settings: Settings | null = null
   private state: PlayerState = { ...IDLE }
   private text = ''
+  /** Where the words come from: the Listen view pushes a document, or a save in Orca's own editor
+   *  names a file that is read off disk whenever reading starts. */
+  private target: { kind: 'doc'; text: string } | { kind: 'file'; path: string; text: string } = {
+    kind: 'doc',
+    text: '',
+  }
+  private file: string | null = null
   private parts: Chunk[] = []
   private lang = 'en'
   private langSource: LangSource = 'default'
@@ -103,6 +117,33 @@ class Reader {
   /** The newest document wins. Typing while it reads does not restart it: the text is replaced
    *  in place and reading carries on from the paragraph it is on. */
   load(text: string, lang?: string): PlayerState {
+    this.target = { kind: 'doc', text }
+    this.file = null
+    return this.apply(text, lang)
+  }
+
+  /** The save hook's path: Orca's own editor keeps its text to itself, but a save hands us the
+   *  file's path and contents, and the path is enough to read it from disk later. Nothing is
+   *  switched while something else is being read, so saving another tab never steals the voice. */
+  follow(path: string, text: string): PlayerState | null {
+    if (!READABLE.test(path)) {
+      return null
+    }
+    const busy = this.state.status !== 'idle'
+    if (busy && this.file !== path) {
+      return null
+    }
+    this.target = { kind: 'file', path, text }
+    this.file = path
+    return this.apply(text)
+  }
+
+  get followsSaveHook(): boolean {
+    return this.settings?.followSaveHook !== false
+  }
+
+  /** The one place the text is split, whatever named it. */
+  private apply(text: string, lang?: string): PlayerState {
     this.text = text
     const settings = this.settings
     this.parts = settings ? chunkParts(text, 420, { skipCode: settings.skipCode }) : []
@@ -116,6 +157,7 @@ class Reader {
       total: this.parts.length,
       lang: this.lang,
       langSource: this.langSource,
+      file: this.file,
       index: this.state.status === 'idle' ? 0 : Math.min(this.state.index, last),
     }
     this.publish(this.state)
@@ -159,6 +201,8 @@ class Reader {
         break
       case 'next-section':
       case 'prev-section': {
+        // Where the sections are depends on the current text, which may have changed on disk.
+        await this.readTargetFromDisk()
         const target = this.sectionTarget(action === 'next-section' ? 1 : -1)
         if (target !== null) {
           await this.seek(target)
@@ -200,8 +244,13 @@ class Reader {
   }
 
   private async play(): Promise<void> {
+    await this.readTargetFromDisk()
     if (!this.parts.length) {
-      await this.fail(new Error('There is nothing to read. Open a markdown file in the Listen view first.'))
+      await this.fail(
+        new Error(
+          'There is nothing to read yet. Save the file once (Ctrl+S) so Read Aloud knows which one you mean, or open it in the Listen view.',
+        ),
+      )
       return
     }
     await this.player.stop()
@@ -223,9 +272,27 @@ class Reader {
     void this.run(generation)
   }
 
+  /** The file may have been edited and saved since it was last named, by Orca's own editor or by
+   *  anything else; read it again before speaking, so the voice matches the tab. A file that has
+   *  gone away keeps the text we last had. */
+  private async readTargetFromDisk(): Promise<void> {
+    if (this.target.kind !== 'file') {
+      return
+    }
+    try {
+      const text = await readFile(this.target.path, 'utf8')
+        if (text !== this.text) {
+        this.apply(text)
+      }
+    } catch {
+      // Deleted or unreadable: speak what we have rather than nothing.
+    }
+  }
+
   /** Move the reading head. While speaking this restarts the loop from `index`, which is how a
    *  section jump skips the rest of a section instead of waiting for it. */
   private async seek(index: number): Promise<void> {
+    await this.readTargetFromDisk()
     if (!this.parts.length) {
       return
     }
@@ -251,6 +318,18 @@ class Reader {
   }
 
   private async run(generation: number): Promise<void> {
+    try {
+      await this.loop(generation)
+    } catch (error) {
+      // A dead audio device or a missing mpv must show up as an error, not as an unhandled
+      // rejection in the worker's log.
+      if (generation === this.generation) {
+        await this.fail(error)
+      }
+    }
+  }
+
+  private async loop(generation: number): Promise<void> {
     while (generation === this.generation && this.state.index < this.parts.length) {
       const index = this.state.index
       await this.waitWhilePaused()
@@ -279,7 +358,7 @@ class Reader {
       this.state = { ...this.state, index: index + 1 }
     }
     if (generation === this.generation) {
-      this.state = { ...IDLE, total: this.parts.length, lang: this.lang, langSource: this.langSource }
+      this.state = { ...IDLE, total: this.parts.length, lang: this.lang, langSource: this.langSource, file: this.file }
       this.publish(this.state)
       await this.cleanup()
     }
@@ -360,7 +439,7 @@ class Reader {
     wake?.()
     this.abort?.abort()
     await this.player.stop()
-    this.state = { ...IDLE, total: this.parts.length, lang: this.lang, langSource: this.langSource }
+    this.state = { ...IDLE, total: this.parts.length, lang: this.lang, langSource: this.langSource, file: this.file }
     this.publish(this.state)
     await this.cleanup()
   }
@@ -400,6 +479,7 @@ class Reader {
       total: this.parts.length,
       lang: this.lang,
       langSource: this.langSource,
+      file: this.file,
       error: message,
     }
     this.publish(this.state)
@@ -423,12 +503,13 @@ export default function activate(orca: OrcaWorkerApi): void {
         icon: state.status === 'paused' || !busy ? 'play' : 'pause',
         text: state.total ? `${Math.min(state.index + 1, state.total)}/${state.total}` : 'Read',
         tone: busy ? 'accent' : 'neutral',
-        tooltip:
-          state.status === 'playing' || state.status === 'loading'
+        tooltip: state.file
+          ? `Read Aloud — ${basename(state.file)}, ${state.status === 'paused' ? 'click to resume' : state.status === 'idle' ? 'click to read' : 'click to pause'}`
+          : state.status === 'playing' || state.status === 'loading'
             ? 'Read Aloud — click to pause'
             : state.status === 'paused'
               ? 'Read Aloud — click to resume'
-              : 'Read Aloud — play the file open in the Listen view',
+              : 'Read Aloud — read the file you last saved in Orca, or the one in the Listen view',
       })
       .catch(() => undefined)
   }
@@ -455,6 +536,16 @@ export default function activate(orca: OrcaWorkerApi): void {
   orca.panels.handle('readAloud.doc', async ({ text, lang }) => (await ready()).load(text, lang))
   orca.panels.handle('readAloud.control', async ({ action }) => (await ready()).control(action))
   orca.panels.handle('readAloud.state', async () => (await ready()).current)
+
+  // A plugin cannot read Orca's own editor, but a save hands over the path and the text: that is
+  // what lets the keys work while the rich editor is the tab in front, with no Listen view open.
+  orca.hooks.on('editor.save.before', (event) => {
+    void ready().then((it) => {
+      if (it.followsSaveHook) {
+        it.follow(event.path, event.text)
+      }
+    })
+  })
 
   orca.commands.register('readAloud.toggle', async () => {
     await (await ready()).control('toggle')

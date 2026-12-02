@@ -1,3 +1,6 @@
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { assert, describe, mockHost, mountWorker, test } from 'orca/testing'
 import { chunks } from './text'
 import * as worker from './worker'
@@ -5,12 +8,26 @@ import * as worker from './worker'
 /** The worker is mounted with a fake engine, so no model and no audio device are needed. */
 const mount = (settings: Record<string, string | number | boolean> = {}) =>
   mountWorker(worker, {
+    // The manifest's contributes.hooks, spelled out: the test kit does not read the manifest here.
+    hooks: ['editor.save.before'],
     host: mockHost({
       settings: { engine: 'custom', engineCommand: 'true', voiceEnglish: 'af_heart', ...settings },
     }),
   })
 
 const article = ['# A title', 'First paragraph here.', 'A second one, a bit longer than the first.', '```\ncode()\n```', 'The end.'].join('\n\n')
+
+/** A file in a throwaway folder, so the disk path can be tested without Orca. */
+const withFile = async (name: string, text: string, run: (path: string) => Promise<void>) => {
+  const dir = await mkdtemp(join(tmpdir(), 'read-aloud-test-'))
+  const path = join(dir, name)
+  await writeFile(path, text)
+  try {
+    await run(path)
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+}
 
 describe('the reader', () => {
   test('counts the same chunks the text splitter makes', async () => {
@@ -89,6 +106,69 @@ describe('the reader', () => {
     assert.equal((await orca.request('readAloud.control', { action: 'stop' })).status, 'idle')
     assert.equal((await orca.request('readAloud.control', { action: 'pause' })).status, 'idle')
     await orca.deactivate()
+  })
+
+  test('a save in Orca names the file, and play reads it off the disk', async () => {
+    await withFile('notes.md', '# One\n\nFirst para.\n\n# Two\n\nSecond para.', async (path) => {
+      const orca = await mount()
+      const text = '# One\n\nFirst para.\n\n# Two\n\nSecond para.'
+      const saved = await orca.hooks.fire('editor.save.before', { workspaceId: null, path, languageId: 'markdown', text })
+      assert.equal(saved.kind, 'continue')
+      const state = await orca.request('readAloud.state')
+      assert.equal(state.total, chunks(text, 420).length)
+      assert.equal(state.file, path)
+      await orca.deactivate()
+    })
+  })
+
+  test('a file edited since it was named is read as it is now, not as it was saved', async () => {
+    await withFile('paper.qmd', 'Old first line.', async (path) => {
+      const orca = await mount()
+      await orca.hooks.fire('editor.save.before', { workspaceId: null, path, text: 'Old first line.' })
+      assert.equal((await orca.request('readAloud.state')).total, 1)
+      // What the rich editor wrote without an explicit save, or another program's edit.
+      await writeFile(path, '# Uno\n\nPrimera linea nueva.\n\n# Dos\n\nSegunda linea nueva.')
+      // A jump re-reads the file first, so it lands in the text on disk, not the text saved earlier.
+      const state = await orca.request('readAloud.control', { action: 'next-section' })
+      assert.equal(state.total, 4)
+      assert.equal(state.speaking, 'Dos')
+      await orca.deactivate()
+    })
+  })
+
+  test('saving a file Orca cannot read as prose is not followed', async () => {
+    await withFile('worker.ts', 'const x = 1', async (path) => {
+      const orca = await mount()
+      await orca.hooks.fire('editor.save.before', { workspaceId: null, path, text: 'const x = 1' })
+      const state = await orca.request('readAloud.state')
+      assert.equal(state.file, null)
+      assert.equal(state.total, 0)
+      await orca.deactivate()
+    })
+  })
+
+  test('saving another tab mid-read does not steal the voice', async () => {
+    await withFile('a.md', 'First file, one paragraph.', async (first) => {
+      await withFile('b.md', 'Second file, also one paragraph.', async (second) => {
+        const orca = await mount()
+        await orca.hooks.fire('editor.save.before', { workspaceId: null, path: first, text: 'x' })
+        await orca.request('readAloud.control', { action: 'play' })
+        await orca.hooks.fire('editor.save.before', { workspaceId: null, path: second, text: 'x' })
+        const state = await orca.request('readAloud.state')
+        assert.equal(state.file, first)
+        await orca.request('readAloud.control', { action: 'stop' })
+        await orca.deactivate()
+      })
+    })
+  })
+
+  test('the setting turns the save hook off', async () => {
+    await withFile('notes.md', 'Some words.', async (path) => {
+      const orca = await mount({ followSaveHook: false })
+      await orca.hooks.fire('editor.save.before', { workspaceId: null, path, text: 'Some words.' })
+      assert.equal((await orca.request('readAloud.state')).file, null)
+      await orca.deactivate()
+    })
   })
 
   test('the status bar says how far it is', async () => {

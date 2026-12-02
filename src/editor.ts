@@ -69,6 +69,7 @@ const styles = `
   button.icon { padding: 9px 11px; font-size: 14px; line-height: 1; }
   button:focus-visible { outline: 2px solid var(--orca-primary); outline-offset: 2px; }
   .spacer { flex: 1; }
+  .file:not(:empty) { margin-right: 10px; }
   .meta { display: flex; align-items: baseline; gap: 8px; font-size: 11px; color: var(--orca-muted-foreground); }
   .error { font-size: 12px; color: var(--orca-foreground); background: var(--orca-card);
     border-left: 3px solid #d9534f; border-radius: 4px; padding: 9px 11px; white-space: pre-wrap; }
@@ -97,6 +98,7 @@ const next = el('button', { class: 'icon', title: `Next section (${mod}.)` }, ['
 const restart = el('button', { class: 'icon', title: 'Start again from the top' }, ['↻'])
 const stop = el('button', { class: 'icon', title: 'Stop reading' }, ['■'])
 const engine = el('span', {}, [''])
+const fileTag = el('span', { class: 'file' }, [''])
 const hint = el('span', {}, [`${mod}R`])
 const error = el('div', { class: 'error' }, [''])
 
@@ -114,7 +116,7 @@ document.body.append(
     speech,
     el('div', { class: 'bar' }, [progress]),
     el('div', { class: 'row' }, [play, previous, next, restart, stop]),
-    el('div', { class: 'meta' }, [engine, el('span', { class: 'spacer' }), hint]),
+    el('div', { class: 'meta' }, [fileTag, engine, el('span', { class: 'spacer' }), hint]),
     error,
   ]),
 )
@@ -149,6 +151,9 @@ function render(next: PlayerState): void {
   playLabel.textContent = busy ? 'Pause' : next.status === 'paused' ? 'Resume' : 'Play'
   play.firstChild!.textContent = busy ? '❙❙' : '▶'
   progress.style.width = next.total ? `${Math.round((next.index / next.total) * 100)}%` : '0'
+  // Only when the words came from a save in Orca's own editor rather than from this view.
+  fileTag.textContent = next.file ? (next.file.split('/').pop() ?? next.file) : ''
+  fileTag.title = next.file ?? ''
   error.textContent = next.error ?? ''
   if (next.speaking) {
     speech.textContent = next.speaking

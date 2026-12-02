@@ -2,8 +2,8 @@
   "manifestVersion": 2,
   "id": "read-aloud",
   "name": "Read Aloud",
-  "version": "0.2.0",
-  "description": "Listens to the markdown or Quarto file you are editing: a Listen view with a transport, section jumps, a status-bar play/pause, and a keybinding. The voice engine is a swappable command.",
+  "version": "0.3.0",
+  "description": "Reads the markdown, Quarto or text file you are working on out loud, with play, pause and section jumps. Kokoro voices in English and Spanish by default, any local engine by command.",
   "engines": {
     "orca": ">=1.4.248"
   },
@@ -159,10 +159,22 @@
         "multiline": true
       },
       {
+        "key": "followSaveHook",
+        "title": "Follow the file you save",
+        "description": "When you save a markdown or Quarto file in Orca's own editor, remember it and read it off disk when you press play. Turn off to only ever read the Listen view.",
+        "type": "boolean",
+        "default": true
+      },
+      {
         "key": "skipCode",
         "title": "Skip code blocks",
         "type": "boolean",
         "default": true
+      }
+    ],
+    "hooks": [
+      {
+        "event": "editor.save.before"
       }
     ]
   },
