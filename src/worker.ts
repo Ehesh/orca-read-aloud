@@ -135,9 +135,17 @@ class Reader {
     if (speaking && this.file !== path) {
       return null
     }
+    const changed = this.file !== path
     this.target = { kind: 'file', path, text }
     this.file = path
-    return this.apply(text)
+    const state = this.apply(text)
+    if (changed) {
+      // The keys read a file now, and which one is otherwise only in the status bar's tooltip.
+      void this.orca.host
+        .call('notifications.show', { title: 'Read Aloud', body: `Now reading ${basename(path)}` })
+        .catch(() => undefined)
+    }
+    return state
   }
 
   get followsSaveHook(): boolean {
@@ -425,12 +433,25 @@ class Reader {
       return
     }
     this.paused = false
-    this.state = { ...this.state, status: this.player.playing ? 'playing' : 'loading' }
+    if (this.player.playing) {
+      this.state = { ...this.state, status: 'playing' }
+      this.publish(this.state)
+      await this.player.setPaused(false)
+      return
+    }
+    // The audio that was paused is gone: mpv exited, or was killed by a reload or the audio
+    // device. Saying "resuming" into silence is the worst outcome, so speak this chunk again.
+    this.state = { ...this.state, status: 'loading' }
     this.publish(this.state)
-    await this.player.setPaused(false)
     const wake = this.wake
     this.wake = null
-    wake?.()
+    if (wake) {
+      wake()
+      return
+    }
+    this.generation += 1
+    this.abort = new AbortController()
+    void this.run(this.generation)
   }
 
   private async stop(): Promise<void> {
