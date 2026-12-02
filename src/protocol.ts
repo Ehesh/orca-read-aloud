@@ -10,8 +10,8 @@ export type PlayerState = {
   /** 0-based index of the chunk being read. */
   index: number
   total: number
-  /** First words of the chunk being read, for the view. */
-  excerpt: string
+  /** The whole chunk being read, word for word: the view must show what is spoken. */
+  speaking: string
   lang: string
   langSource: LangSource
   error: string | null

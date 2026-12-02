@@ -1,5 +1,9 @@
-/** The Listen view: a transport for the file open beside it. It only shows the document and
- *  forwards it to the worker; the audio and its state live in the worker so this frame can close. */
+/** The Listen view: the file on the left, the transport on the right.
+ *
+ *  Listening and reading used to take turns, which is wrong for the way this is used: read the
+ *  file, pause, type a note, play on. So the text stays editable here — this is the same document,
+ *  not a copy — and the right-hand column shows the whole chunk being spoken, word for word. The
+ *  audio itself lives in the worker, so switching back to Source keeps it playing. */
 
 import type { ControlAction, PlayerState } from './protocol'
 
@@ -23,81 +27,95 @@ if (!api) {
   throw new Error('the Listen view runs as a custom editor')
 }
 const doc = await api.session<string>({
-  // This view never edits: an outside write simply becomes what it reads.
-  merge: (_base, outside, mine) => (mine === _base ? outside : mine),
+  // Text typed here is the file. An outside write (an agent, or the Source view) wins over
+  // untouched text, and never over a sentence being typed right now.
+  merge: (base, outside, mine) => (mine === base ? outside : mine),
 })
 
 const styles = `
   :root { color-scheme: light dark; }
+  * { scrollbar-width: thin; scrollbar-color: var(--orca-muted) transparent; }
   body {
-    margin: 0;
-    height: 100vh;
-    display: flex;
-    align-items: center;
-    justify-content: center;
+    margin: 0; height: 100vh; display: flex; overflow: hidden;
     font: 14px/1.5 ui-sans-serif, system-ui, sans-serif;
-    color: var(--orca-foreground);
-    background: var(--orca-background);
+    color: var(--orca-foreground); background: var(--orca-background);
   }
-  main { width: min(760px, 88vw); display: flex; flex-direction: column; gap: 22px; }
-  .status { display: flex; align-items: baseline; gap: 10px; font-size: 12px; letter-spacing: .08em;
+  .source { flex: 1; min-width: 0; display: flex; border-right: 1px solid var(--orca-card); }
+  textarea {
+    width: 100%; height: 100%; box-sizing: border-box; border: 0; resize: none; outline: none;
+    padding: 26px 30px 40vh; background: transparent; color: inherit;
+    font: 14px/1.65 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; tab-size: 2;
+  }
+  textarea[readonly] { opacity: .75; }
+  .side { width: 380px; flex: none; box-sizing: border-box; padding: 22px 24px;
+    display: flex; flex-direction: column; gap: 16px; }
+  .status { display: flex; align-items: baseline; gap: 8px; font-size: 11px; letter-spacing: .09em;
     text-transform: uppercase; color: var(--orca-muted-foreground); }
   .status strong { font-weight: 600; letter-spacing: .04em; color: var(--orca-foreground); }
   .lang { margin-left: auto; letter-spacing: .04em; }
-  .excerpt { font: 400 26px/1.45 ui-serif, Georgia, serif; margin: 0; min-height: 4.4em;
-    max-height: 4.4em; overflow: hidden; color: var(--orca-foreground); }
-  .excerpt.quiet { font: 400 15px/1.6 ui-sans-serif, system-ui, sans-serif; color: var(--orca-muted-foreground); }
-  .bar { height: 3px; border-radius: 2px; background: var(--orca-card); overflow: hidden; }
+  .speech { flex: 1; overflow-y: auto; margin: 0; font: 400 19px/1.55 ui-serif, Georgia, serif;
+    color: var(--orca-foreground); }
+  .speech.quiet { font: 400 14px/1.6 ui-sans-serif, system-ui, sans-serif; color: var(--orca-muted-foreground); }
+  .bar { height: 3px; border-radius: 2px; background: var(--orca-card); overflow: hidden; flex: none; }
   .bar > i { display: block; height: 100%; width: 0; background: var(--orca-primary); transition: width .25s; }
-  .row { display: flex; align-items: center; gap: 10px; }
+  .row { display: flex; align-items: center; gap: 8px; }
   button { font: inherit; color: var(--orca-card-foreground); background: var(--orca-card);
-    border: 1px solid var(--orca-muted); border-radius: 9px; padding: 9px 16px; cursor: pointer;
+    border: 1px solid var(--orca-muted); border-radius: 9px; padding: 9px 14px; cursor: pointer;
     display: inline-flex; align-items: center; gap: 8px; }
   button:hover { background: var(--orca-secondary); }
   button.main { background: var(--orca-primary); color: var(--orca-background); border-color: transparent;
-    padding: 11px 24px; font-weight: 600; }
+    padding: 10px 20px; font-weight: 600; }
   button.main:hover { filter: brightness(1.08); }
-  button.icon { padding: 9px 12px; font-size: 15px; line-height: 1; }
-  button:disabled { opacity: .4; cursor: default; }
+  button.icon { padding: 9px 11px; font-size: 14px; line-height: 1; }
   button:focus-visible { outline: 2px solid var(--orca-primary); outline-offset: 2px; }
   .spacer { flex: 1; }
-  .hint, .engine { font-size: 12px; color: var(--orca-muted-foreground); }
-  .error { font-size: 13px; color: var(--orca-foreground); background: var(--orca-card);
-    border-left: 3px solid #d9534f; border-radius: 4px; padding: 10px 12px; white-space: pre-wrap; }
+  .meta { display: flex; align-items: baseline; gap: 8px; font-size: 11px; color: var(--orca-muted-foreground); }
+  .error { font-size: 12px; color: var(--orca-foreground); background: var(--orca-card);
+    border-left: 3px solid #d9534f; border-radius: 4px; padding: 9px 11px; white-space: pre-wrap; }
   .error:empty { display: none; }
 `
+
+const area = el('textarea', {
+  spellcheck: false,
+  'aria-label': 'The document being read',
+} as Partial<HTMLTextAreaElement>)
+area.value = doc.value
+area.readOnly = doc.readOnly
 
 const style = el('style', {}, [styles])
 const statusText = el('strong', {}, ['Ready'])
 const counter = el('span', {}, [''])
 const langLabel = el('span', { class: 'lang' }, [''])
-const excerpt = el('p', { class: 'excerpt quiet' }, ['Press play and this file is read to you.'])
+const speech = el('p', { class: 'speech quiet' }, ['Press play and this file is read to you.'])
 const progress = el('i')
 const playLabel = el('span', {}, ['Play'])
 const play = el('button', { class: 'main', title: 'Play or pause (Space)' }, ['▶', playLabel])
-const restart = el('button', { title: 'Start again from the top' }, ['↻', el('span', {}, ['Restart'])])
-const stop = el('button', { title: 'Stop reading' }, ['■', el('span', {}, ['Stop'])])
 const previous = el('button', { class: 'icon', title: 'Previous section (⌘⌥,)' }, ['«'])
 const next = el('button', { class: 'icon', title: 'Next section (⌘⌥.)' }, ['»'])
-const engine = el('span', { class: 'engine' }, [''])
+const restart = el('button', { class: 'icon', title: 'Start again from the top' }, ['↻'])
+const stop = el('button', { class: 'icon', title: 'Stop reading' }, ['■'])
+const engine = el('span', {}, [''])
+const hint = el('span', {}, ['⌘⌥R'])
 const error = el('div', { class: 'error' }, [''])
 
 play.onclick = () => void control('toggle')
-restart.onclick = () => void control('restart')
-stop.onclick = () => void control('stop')
 previous.onclick = () => void control('prev-section')
 next.onclick = () => void control('next-section')
+restart.onclick = () => void control('restart')
+stop.onclick = () => void control('stop')
 
-const main = el('main', {}, [
-  el('div', { class: 'status' }, [statusText, counter, langLabel]),
-  excerpt,
-  el('div', { class: 'bar' }, [progress]),
-  el('div', { class: 'row' }, [play, restart, stop, previous, next, el('span', { class: 'spacer' }), engine]),
-  el('div', { class: 'hint' }, ['Space plays and pauses. ⌘⌥R from anywhere, ⌘⌥, and ⌘⌥. for sections.']),
-  error,
-])
 document.head.append(style)
-document.body.append(main)
+document.body.append(
+  el('div', { class: 'source' }, [area]),
+  el('main', { class: 'side' }, [
+    el('div', { class: 'status' }, [statusText, counter, langLabel]),
+    speech,
+    el('div', { class: 'bar' }, [progress]),
+    el('div', { class: 'row' }, [play, previous, next, restart, stop]),
+    el('div', { class: 'meta' }, [engine, el('span', { class: 'spacer' }), hint]),
+    error,
+  ]),
+)
 
 let state: PlayerState | null = null
 let settings: Record<string, unknown> = {}
@@ -130,12 +148,12 @@ function render(next: PlayerState): void {
   play.firstChild!.textContent = busy ? '❙❙' : '▶'
   progress.style.width = next.total ? `${Math.round((next.index / next.total) * 100)}%` : '0'
   error.textContent = next.error ?? ''
-  if (next.excerpt) {
-    excerpt.textContent = next.excerpt
-    excerpt.classList.remove('quiet')
+  if (next.speaking) {
+    speech.textContent = next.speaking
+    speech.classList.remove('quiet')
   } else {
-    excerpt.textContent = 'Press play and this file is read to you.'
-    excerpt.classList.add('quiet')
+    speech.textContent = 'Press play and this file is read to you.'
+    speech.classList.add('quiet')
   }
   document.title = busy || next.status === 'paused' ? `Listening — ${next.index + 1}/${next.total}` : 'Listen'
   describe()
@@ -174,25 +192,37 @@ async function control(action: ControlAction): Promise<void> {
   }
 }
 
+area.addEventListener('input', () => {
+  doc.change(area.value)
+  push()
+})
+
 document.addEventListener('keydown', (event) => {
   const target = event.target as HTMLElement | null
-  if (target && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))) {
+  const typing = Boolean(target && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)))
+  if (event.altKey && (event.key === 'ArrowRight' || event.key === 'ArrowLeft')) {
+    event.preventDefault()
+    void control(event.key === 'ArrowRight' ? 'next-section' : 'prev-section')
+    return
+  }
+  // In the text area the space bar is a space bar: only the editor itself gets the shortcut.
+  if (typing) {
     return
   }
   if (event.code === 'Space' || event.key === ' ') {
     event.preventDefault()
     void control('toggle')
-  } else if (event.key === 'ArrowRight' && event.altKey) {
-    event.preventDefault()
-    void control('next-section')
-  } else if (event.key === 'ArrowLeft' && event.altKey) {
-    event.preventDefault()
-    void control('prev-section')
   }
 })
 
-doc.onReplace(() => {
-  // The file changed outside (an agent wrote it): the new text becomes what it reads.
+doc.onReplace((value) => {
+  // The file changed outside (an agent wrote it, or the Source view did): the new text becomes
+  // what it reads. The caret is kept where it was so typing is not interrupted.
+  if (value !== area.value) {
+    const at = area.selectionStart
+    area.value = value
+    area.setSelectionRange(Math.min(at, value.length), Math.min(at, value.length))
+  }
   push()
 })
 

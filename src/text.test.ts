@@ -86,14 +86,22 @@ describe('chunkParts', () => {
   test('tags each chunk with the heading section it belongs to', () => {
     const markdown = '# Uno\n\nPrimera.\n\n# Dos\n\nSegunda.\n\n# Tres\n\nTercera.'
     const parts = chunkParts(markdown)
-    assert.equal(parts.length, 3)
-    assert.equal(parts[0].section < parts[1].section, true)
-    assert.equal(parts[1].section < parts[2].section, true)
+    assert.deepEqual(
+      parts.map((part) => part.text),
+      ['Uno', 'Primera.', 'Dos', 'Segunda.', 'Tres', 'Tercera.'],
+    )
+    assert.deepEqual(
+      parts.map((part) => part.section),
+      [1, 1, 2, 2, 3, 3],
+    )
   })
 
   test('never packs two sections into one chunk', () => {
     const parts = chunkParts('# A\n\nshort\n\n# B\n\nshort', 420)
-    assert.equal(parts.length, 2)
+    assert.deepEqual(
+      parts.map((part) => part.text),
+      ['A', 'short', 'B', 'short'],
+    )
   })
 })
 

@@ -26,13 +26,11 @@ const IDLE: PlayerState = {
   status: 'idle',
   index: 0,
   total: 0,
-  excerpt: '',
+  speaking: '',
   lang: 'en',
   langSource: 'default',
   error: null,
 }
-
-const excerpt = (text: string): string => (text.length > 240 ? `${text.slice(0, 237)}…` : text)
 
 /** Kokoro's own codes; anything else is passed through so custom engines see the real tag. */
 const kokoroLang = (lang: string): string => {
@@ -217,7 +215,7 @@ class Reader {
       ...this.state,
       status: 'loading',
       index,
-      excerpt: excerpt(this.parts[index].text),
+      speaking: this.parts[index].text,
       error: null,
       total: this.parts.length,
     }
@@ -240,7 +238,7 @@ class Reader {
     this.state = {
       ...this.state,
       index: at,
-      excerpt: excerpt(this.parts[at].text),
+      speaking: this.parts[at].text,
       error: null,
       status: idle ? 'idle' : this.paused ? 'paused' : 'loading',
     }
@@ -259,7 +257,7 @@ class Reader {
       if (generation !== this.generation) {
         return
       }
-      this.state = { ...this.state, status: 'loading', index, excerpt: excerpt(this.parts[index].text) }
+      this.state = { ...this.state, status: 'loading', index, speaking: this.parts[index].text }
       this.publish(this.state)
       const audio = await this.audio(index, generation)
       if (generation !== this.generation || !audio) {

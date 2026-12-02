@@ -6,6 +6,10 @@ section jumps, from a button in Orca's status bar or with a keyboard shortcut.
 
 Markdown, Quarto (`.qmd`, `.rmd`), MDX and plain text all work.
 
+The view is a split: the file on the left, editable, and the transport on the right with the whole
+chunk being spoken, word for word. So the way it is actually used works — listen, pause, type a
+note in the paragraph you are hearing, play on.
+
 It is an Orca plugin: a custom editor view plus a small Node worker. Nothing leaves the machine
 unless you choose the Edge engine.
 
@@ -37,13 +41,15 @@ lives), and press **Play**.
 | `Alt+→` / `Alt+←` | Next / previous section in the view |
 
 The audio lives in the plugin's worker, so switching back to *Source* to edit, or closing the view,
-does not stop it. Edit while it reads and it carries on from the paragraph it is on.
+does not stop it; `Mod+Alt+R` then plays or pauses from wherever the status bar says it is. Edits
+made in the Listen view are edits to the file, and reading carries on from the paragraph it is on
+rather than starting again.
 
 **Tables** are not read cell by cell: the columns are said once, then each row on its own, so a row
 sounds like *"Juan, 40, Puebla"* instead of every cell running into one breath.
 
-**Sections** are the file's headings: the `»` button (or `Mod+Alt+.`) skips to the start of the next
-one, mid-sentence if you want. The `«` button goes back.
+**Sections** are the file's headings, read as their own line: the `»` button (or `Mod+Alt+.`)
+jumps to the start of the next one, mid-sentence if you want. The `«` button goes back.
 
 **The voice follows the text.** In order:
 

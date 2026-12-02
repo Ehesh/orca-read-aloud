@@ -56,11 +56,11 @@ describe('the reader', () => {
   test('jumps to the next and previous section', async () => {
     const orca = await mount()
     await orca.request('readAloud.doc', { text: '# Uno\n\nPrimera.\n\n# Dos\n\nSegunda.\n\n# Tres\n\nTercera.' })
-    assert.equal((await orca.request('readAloud.control', { action: 'next-section' })).index, 1)
     assert.equal((await orca.request('readAloud.control', { action: 'next-section' })).index, 2)
+    assert.equal((await orca.request('readAloud.control', { action: 'next-section' })).index, 4)
     // There is no fourth section: the head stays where it is.
-    assert.equal((await orca.request('readAloud.control', { action: 'next-section' })).index, 2)
-    assert.equal((await orca.request('readAloud.control', { action: 'prev-section' })).index, 1)
+    assert.equal((await orca.request('readAloud.control', { action: 'next-section' })).index, 4)
+    assert.equal((await orca.request('readAloud.control', { action: 'prev-section' })).index, 2)
     await orca.deactivate()
   })
 

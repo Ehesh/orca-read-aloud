@@ -153,23 +153,29 @@ function splitLong(paragraph: string, max: number): string[] {
   return chunks.flatMap((chunk) => (chunk.length <= max ? [chunk] : hardSplit(chunk, max)))
 }
 
-/** The markdown split at its headings: the first section is everything before the first one. */
-function segments(markdown: string): { text: string; section: number }[] {
-  const out: { text: string; section: number }[] = []
+/** The markdown split at its headings: the first section is everything before the first one. The
+ *  heading is kept apart from its body so it can be its own chunk: a section jump then lands on
+ *  the title, and the view does not show a title glued to the first sentence. */
+function segments(markdown: string): { heading: string | null; body: string; section: number }[] {
+  const out: { heading: string | null; body: string; section: number }[] = []
   let section = 0
+  let heading: string | null = null
   let buffer: string[] = []
   const flush = (): void => {
-    if (buffer.length) {
-      out.push({ text: buffer.join('\n'), section })
+    if (buffer.length || heading) {
+      out.push({ heading, body: buffer.join('\n'), section })
       buffer = []
+      heading = null
     }
   }
   for (const line of markdown.split(/\r?\n/)) {
     if (HEADING.test(line)) {
       flush()
       section += 1
+      heading = line
+    } else {
+      buffer.push(line)
     }
-    buffer.push(line)
   }
   flush()
   return out
@@ -180,7 +186,17 @@ export function chunkParts(markdown: string, max = 420, options: TextOptions = {
   const packed: Chunk[] = []
   let current: Chunk | null = null
   for (const segment of segments(markdown)) {
-    for (const paragraph of paragraphs(segment.text, options)) {
+    if (segment.heading) {
+      const title = paragraphs(segment.heading, options).join(' ').trim()
+      if (title) {
+        if (current) {
+          packed.push(current)
+        }
+        packed.push({ text: title, section: segment.section })
+        current = null
+      }
+    }
+    for (const paragraph of paragraphs(segment.body, options)) {
       if (current && current.section === segment.section && current.text.length + 1 + paragraph.length <= max) {
         current.text += ` ${paragraph}`
       } else {
