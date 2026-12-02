@@ -90,12 +90,14 @@ const speech = el('p', { class: 'speech quiet' }, ['Press play and this file is 
 const progress = el('i')
 const playLabel = el('span', {}, ['Play'])
 const play = el('button', { class: 'main', title: 'Play or pause (Space)' }, ['▶', playLabel])
-const previous = el('button', { class: 'icon', title: 'Previous section (⌘⌥,)' }, ['«'])
-const next = el('button', { class: 'icon', title: 'Next section (⌘⌥.)' }, ['»'])
+const apple = /mac/i.test(navigator.userAgent)
+const mod = apple ? '⌘⌥' : 'Ctrl+Alt'
+const previous = el('button', { class: 'icon', title: `Previous section (${mod},)` }, ['«'])
+const next = el('button', { class: 'icon', title: `Next section (${mod}.)` }, ['»'])
 const restart = el('button', { class: 'icon', title: 'Start again from the top' }, ['↻'])
 const stop = el('button', { class: 'icon', title: 'Stop reading' }, ['■'])
 const engine = el('span', {}, [''])
-const hint = el('span', {}, ['⌘⌥R'])
+const hint = el('span', {}, [`${mod}R`])
 const error = el('div', { class: 'error' }, [''])
 
 play.onclick = () => void control('toggle')
