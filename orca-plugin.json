@@ -2,7 +2,9 @@
   "manifestVersion": 2,
   "id": "read-aloud",
   "name": "Read Aloud",
-  "version": "0.4.1",
+  "publisher": "ehesh",
+  "license": "MIT",
+  "version": "0.4.2",
   "description": "Reads the markdown, Quarto or text file you are working on out loud, with play, pause and section jumps. Kokoro voices in English and Spanish by default, any local engine by command.",
   "engines": {
     "orca": ">=1.4.248"
@@ -74,7 +76,7 @@
         "icon": "play",
         "text": "Read",
         "tone": "neutral",
-        "tooltip": "Read Aloud — play the document open in the Listen view",
+        "tooltip": "Read Aloud \u2014 play the document open in the Listen view",
         "command": "readAloud.toggle"
       }
     ],
@@ -110,7 +112,7 @@
       {
         "key": "voiceEnglish",
         "title": "English voice",
-        "description": "Kokoro voice name (af_heart, am_michael…), or a Piper .onnx model path, or an Edge voice id.",
+        "description": "Kokoro voice name (af_heart, am_michael\u2026), or a Piper .onnx model path, or an Edge voice id.",
         "type": "string",
         "default": "af_heart"
       },
