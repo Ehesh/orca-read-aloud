@@ -44,8 +44,8 @@ lives), and press **Play**.
 
 | Where | What |
 | --- | --- |
-| The Listen view | Play/pause, paragraph arrows, restart, stop, speed, heading picker |
-| Status bar | `«` ▷ `3/17` `»`: back a paragraph, play or pause, forward a paragraph |
+| The Listen view | Play/pause, paragraph arrows, restart, stop, speed, heading picker, unload |
+| Status bar | `‹` ▷ `3/17` `›`: back a paragraph, play or pause, forward a paragraph |
 | `Mod+Alt+R` | Play / pause |
 | `Mod+Alt+Shift+R` | Stop |
 | `Mod+Alt+→` / `Mod+Alt+←` | Next / previous paragraph |
@@ -65,8 +65,20 @@ A 400-chunk chapter is not something you scroll to. The view has two pickers und
   two separate decisions. With no headings the list offers the start of the file, so it is never
   empty.
 
-The `«` and `»` in the status bar (and `Mod+Alt+←/→`) step one paragraph at a time, which
+The `‹` and `›` in the status bar (and `Mod+Alt+←/→`) step one paragraph at a time, which
 is what you want once you are close.
+
+## Letting go of a file
+
+Closing the tab does not empty the worker, and it should not: the audio lives there, which is why
+switching to *Source* mid-sentence keeps playing. The words stay loaded until one of these:
+
+- the **×** button in the view, next to Stop;
+- **Read Aloud: Unload the document** in the command palette.
+
+After that the status bar says `Read`, the counter is gone, and play has nothing to start. Stop is
+different on purpose: it stops the voice and keeps the place, so a note can be typed and reading
+resumed a minute later.
 
 ## From Orca's own editor (the rich one too)
 

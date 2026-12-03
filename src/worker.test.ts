@@ -318,6 +318,26 @@ describe('the reader', () => {
     await orca.deactivate()
   })
 
+  test('unloading forgets everything a closed tab left behind', async () => {
+    await withFile('notes.md', 'Saved words that should not survive.', async (path) => {
+      const orca = await mount()
+      await orca.hooks.fire('editor.save.before', { workspaceId: null, path, text: 'Saved words that should not survive.' })
+      await orca.request('readAloud.doc', { text: 'Words in a Listen view.' })
+      assert.ok((await orca.request('readAloud.state')).total > 0)
+      const empty = await orca.request('readAloud.unload')
+      assert.equal(empty.total, 0)
+      assert.equal(empty.status, 'idle')
+      assert.equal(empty.file, null)
+      assert.equal(empty.speaking, '')
+      // Play has nothing to start, not even the file a save named earlier.
+      const played = await orca.request('readAloud.control', { action: 'play' })
+      assert.equal(played.total, 0)
+      assert.equal(played.status, 'idle')
+      assert.match(played.error ?? '', /nothing to read/i)
+      await orca.deactivate()
+    })
+  })
+
   test('the setting turns the save hook off', async () => {
     await withFile('notes.md', 'Some words.', async (path) => {
       const orca = await mount({ followSaveHook: false })

@@ -146,6 +146,28 @@ class Reader {
     return this.state
   }
 
+  /** Let go of the document: no file, no text, nothing for the status bar to count and nothing
+   *  for play to start. Stop keeps the place, which is the point of stop; this is how the words
+   *  leave memory when the tab that was reading them is closed. */
+  async unload(): Promise<PlayerState> {
+    await this.stop()
+    this.generation += 1
+    this.abort?.abort()
+    this.target = { kind: 'doc', text: '' }
+    this.text = ''
+    this.parts = []
+    this.saved = null
+    this.hasDoc = false
+    this.file = null
+    this.upload = null
+    this.paused = false
+    this.cache.clear()
+    this.state = { ...IDLE, speed: this.speed }
+    this.publish(this.state)
+    await this.cleanup()
+    return this.state
+  }
+
   /** Put the reading head somewhere: the heading picker, a scrubber, or the arrows. Works from
    *  idle too, so the place can be chosen before the first word. */
   async jumpTo(index: number): Promise<PlayerState> {
@@ -233,6 +255,8 @@ class Reader {
       file: this.file,
       speed: this.speed,
       sections: this.sectionsOf(),
+      // A document arriving is a fresh start: the last "nothing to read" is no longer true.
+      error: null,
       index: this.state.status === 'idle' ? 0 : Math.min(this.state.index, last),
     }
     this.publish(this.state)
@@ -699,6 +723,7 @@ export default function activate(orca: OrcaWorkerApi): void {
   )
   orca.panels.handle('readAloud.control', async ({ action }) => (await ready()).control(action))
   orca.panels.handle('readAloud.seek', async ({ index }) => (await ready()).jumpTo(index))
+  orca.panels.handle('readAloud.unload', async () => (await ready()).unload())
   orca.panels.handle('readAloud.speed', async ({ speed }) => (await ready()).setSpeed(speed))
   orca.panels.handle('readAloud.state', async () => (await ready()).current)
 
@@ -717,6 +742,9 @@ export default function activate(orca: OrcaWorkerApi): void {
   })
   orca.commands.register('readAloud.stop', async () => {
     await (await ready()).control('stop', 'key')
+  })
+  orca.commands.register('readAloud.unload', async () => {
+    await (await ready()).unload()
   })
   orca.commands.register('readAloud.restart', async () => {
     await (await ready()).control('restart', 'key')

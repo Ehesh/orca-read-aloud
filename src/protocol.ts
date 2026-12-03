@@ -51,6 +51,8 @@ declare module 'orca' {
     'readAloud.seek': { input: { index: number }; output: PlayerState }
     /** Playback rate. mpv applies it to the audio it already has, so it is instant and free. */
     'readAloud.speed': { input: { speed: number }; output: PlayerState }
+    /** Forget the document: the status bar goes back to "Read" and play has nothing to start. */
+    'readAloud.unload': { output: PlayerState }
     'readAloud.state': { output: PlayerState }
   }
 

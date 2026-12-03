@@ -106,6 +106,7 @@ const previous = el('button', { class: 'icon', title: `Previous paragraph (${mod
 const next = el('button', { class: 'icon', title: `Next paragraph (${mod}→)` }, ['›'])
 const restart = el('button', { class: 'icon', title: 'Start again from the top' }, ['↻'])
 const stop = el('button', { class: 'icon', title: 'Stop reading' }, ['■'])
+const unload = el('button', { class: 'icon', title: 'Unload: forget this file and what it has prepared' }, ['×'])
 const engine = el('span', {}, [''])
 const fileTag = el('span', { class: 'file' }, [''])
 const hint = el('span', {}, [`${mod}R`])
@@ -124,6 +125,7 @@ speed.onchange = () => void setSpeed(Number(speed.value))
 sectionPick.onchange = () => void jumpTo(Number(sectionPick.value))
 restart.onclick = () => void control('restart')
 stop.onclick = () => void control('stop')
+unload.onclick = () => void release()
 
 document.head.append(style)
 document.body.append(
@@ -132,7 +134,7 @@ document.body.append(
     el('div', { class: 'status' }, [statusText, counter, langLabel]),
     speech,
     el('div', { class: 'bar' }, [progress]),
-    el('div', { class: 'row' }, [play, previous, next, restart, stop]),
+    el('div', { class: 'row' }, [play, previous, next, restart, stop, unload]),
     el('div', { class: 'pick' }, [speed, sectionPick]),
     el('div', { class: 'meta' }, [fileTag, engine, el('span', { class: 'spacer' }), hint]),
     error,
@@ -252,6 +254,18 @@ function push(now = false, background = true): Promise<void> {
 async function setSpeed(rate: number): Promise<void> {
   try {
     render(await orca.plugin.request('readAloud.speed', { speed: rate }))
+  } catch (cause) {
+    error.textContent = cause instanceof Error ? cause.message : String(cause)
+  }
+}
+
+/** Let go of the document, so a closed tab does not leave words loaded and a play button that
+ *  still works. The status bar goes back to "Read". */
+async function release(): Promise<void> {
+  try {
+    render(await orca.plugin.request('readAloud.unload'))
+    speech.textContent = 'Nothing loaded. Press play and this file is read to you.'
+    speech.classList.add('quiet')
   } catch (cause) {
     error.textContent = cause instanceof Error ? cause.message : String(cause)
   }
