@@ -50,6 +50,7 @@ lives), and press **Play**.
 | `Mod+Alt+Shift+R` | Stop |
 | `Mod+Alt+→` / `Mod+Alt+←` | Next / previous paragraph |
 | `Mod+Alt+.` / `Mod+Alt+,` | Next / previous section |
+| `Mod+Alt+Backspace` | Unload the document |
 | `Space` | Play / pause while the Listen view has focus |
 | `Alt+→` / `Alt+←` | Next / previous paragraph in the view |
 
@@ -74,7 +75,9 @@ Closing the tab does not empty the worker, and it should not: the audio lives th
 switching to *Source* mid-sentence keeps playing. The words stay loaded until one of these:
 
 - the **×** button in the view, next to Stop;
-- **Read Aloud: Unload the document** in the command palette.
+- `Mod+Alt+Backspace`;
+- **Read Aloud: Unload the document** in Settings → Keybindings, under *Plugins*, where every
+  command this plugin contributes can be bound to a key.
 
 After that the status bar says `Read`, the counter is gone, and play has nothing to start. Stop is
 different on purpose: it stops the voice and keeps the place, so a note can be typed and reading

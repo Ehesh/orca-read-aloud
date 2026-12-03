@@ -4,7 +4,7 @@
   "name": "Read Aloud",
   "publisher": "ehesh",
   "license": "MIT",
-  "version": "0.5.2",
+  "version": "0.5.3",
   "description": "Reads the markdown, Quarto or text file you are working on out loud, with play, pause and section jumps. Kokoro voices in English and Spanish by default, any local engine by command.",
   "engines": {
     "orca": ">=1.4.248"
@@ -88,6 +88,10 @@
       {
         "command": "readAloud.prevChunk",
         "key": "Mod+Alt+Left"
+      },
+      {
+        "command": "readAloud.unload",
+        "key": "Mod+Alt+Backspace"
       }
     ],
     "statusBarItems": [
