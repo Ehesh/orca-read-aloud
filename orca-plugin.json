@@ -4,7 +4,7 @@
   "name": "Read Aloud",
   "publisher": "ehesh",
   "license": "MIT",
-  "version": "0.4.2",
+  "version": "0.5.0",
   "description": "Reads the markdown, Quarto or text file you are working on out loud, with play, pause and section jumps. Kokoro voices in English and Spanish by default, any local engine by command.",
   "engines": {
     "orca": ">=1.4.248"
@@ -50,6 +50,14 @@
       {
         "id": "readAloud.prevSection",
         "title": "Read Aloud: Previous section"
+      },
+      {
+        "id": "readAloud.nextChunk",
+        "title": "Read Aloud: Next paragraph"
+      },
+      {
+        "id": "readAloud.prevChunk",
+        "title": "Read Aloud: Previous paragraph"
       }
     ],
     "keybindings": [
@@ -68,9 +76,24 @@
       {
         "command": "readAloud.prevSection",
         "key": "Mod+Alt+Comma"
+      },
+      {
+        "command": "readAloud.nextChunk",
+        "key": "Mod+Alt+Right"
+      },
+      {
+        "command": "readAloud.prevChunk",
+        "key": "Mod+Alt+Left"
       }
     ],
     "statusBarItems": [
+      {
+        "id": "transport-prev",
+        "text": "\u00ab",
+        "tone": "neutral",
+        "tooltip": "Read Aloud \u2014 previous paragraph",
+        "command": "readAloud.prevChunk"
+      },
       {
         "id": "transport",
         "icon": "play",
@@ -78,6 +101,13 @@
         "tone": "neutral",
         "tooltip": "Read Aloud \u2014 play the document open in the Listen view",
         "command": "readAloud.toggle"
+      },
+      {
+        "id": "transport-next",
+        "text": "\u00bb",
+        "tone": "neutral",
+        "tooltip": "Read Aloud \u2014 next paragraph",
+        "command": "readAloud.nextChunk"
       }
     ],
     "settings": [

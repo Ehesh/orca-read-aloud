@@ -83,6 +83,15 @@ describe('detectLang', () => {
 })
 
 describe('chunkParts', () => {
+  test('the heading names its section, and only the heading chunk carries it', () => {
+    const parts = chunkParts('# Uno\n\nPrimera.\n\n# Dos\n\nSegunda.')
+    assert.equal(parts[0].title, 'Uno')
+    assert.equal(parts[1].title, undefined)
+    assert.equal(parts[2].title, 'Dos')
+    assert.equal(parts[0].section, parts[1].section)
+    assert.notEqual(parts[1].section, parts[2].section)
+  })
+
   test('tags each chunk with the heading section it belongs to', () => {
     const markdown = '# Uno\n\nPrimera.\n\n# Dos\n\nSegunda.\n\n# Tres\n\nTercera.'
     const parts = chunkParts(markdown)

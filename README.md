@@ -44,13 +44,29 @@ lives), and press **Play**.
 
 | Where | What |
 | --- | --- |
-| The Listen view | Play/pause, restart, stop, progress, and the paragraph being read |
-| Status bar | `Read` → `3/17`, click to play or pause from anywhere |
+| The Listen view | Play/pause, paragraph arrows, restart, stop, speed, heading picker |
+| Status bar | `«` ▷ `3/17` `»`: back a paragraph, play or pause, forward a paragraph |
 | `Mod+Alt+R` | Play / pause |
 | `Mod+Alt+Shift+R` | Stop |
+| `Mod+Alt+→` / `Mod+Alt+←` | Next / previous paragraph |
 | `Mod+Alt+.` / `Mod+Alt+,` | Next / previous section |
 | `Space` | Play / pause while the Listen view has focus |
-| `Alt+→` / `Alt+←` | Next / previous section in the view |
+| `Alt+→` / `Alt+←` | Next / previous paragraph in the view |
+
+## Speed and getting into the middle
+
+A 400-chunk chapter is not something you scroll to. The view has two pickers under the transport:
+
+- **Speed** — `0.75×` to `2×`. mpv time-stretches the audio it already has, so changing it
+  mid-sentence is instant, keeps the pitch, and does not throw the paragraph away. The settings'
+  *Speed* is where each session starts; the picker changes it for as long as Orca runs.
+- **The heading list** — every heading in the document with the chunk it starts at. Pick one and
+  the reading head moves there: from idle it stays idle, so choosing a place and pressing play are
+  two separate decisions. With no headings the list offers the start of the file, so it is never
+  empty.
+
+The `«` and `»` in the status bar (and `Mod+Alt+←/→`) step one paragraph at a time, which
+is what you want once you are close.
 
 ## From Orca's own editor (the rich one too)
 
@@ -74,8 +90,8 @@ rather than starting again.
 **Tables** are not read cell by cell: the columns are said once, then each row on its own, so a row
 sounds like *"Juan, 40, Puebla"* instead of every cell running into one breath.
 
-**Sections** are the file's headings, read as their own line: the `»` button (or `Mod+Alt+.`)
-jumps to the start of the next one, mid-sentence if you want. The `«` button goes back.
+**Sections** are the file's headings, read as their own line: `Mod+Alt+.` jumps to the start of the
+next one, mid-sentence if you want, and `Mod+Alt+,` goes back. The heading picker jumps anywhere.
 
 **The voice follows the text.** In order:
 
@@ -122,7 +138,7 @@ same settings drive every engine.
 ## Settings
 
 Settings → Plugins → Read Aloud: engine, Kokoro command, English voice, Spanish voice, default
-language, speed, custom command, skip code blocks.
+language, starting speed, custom command, skip code blocks, follow the file you save.
 
 ## Dictation ducks it
 

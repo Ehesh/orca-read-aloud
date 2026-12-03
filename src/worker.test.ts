@@ -254,6 +254,70 @@ describe('the reader', () => {
     await orca.deactivate()
   })
 
+  test('the headings are listed as places to jump to', async () => {
+    const orca = await mount()
+    const state = await orca.request('readAloud.doc', {
+      text: '# One\n\nFirst.\n\n# Two\n\nSecond.\n\n## Three\n\nThird.',
+    })
+    assert.deepEqual(
+      state.sections.map((section) => section.title),
+      ['One', 'Two', 'Three'],
+    )
+    assert.equal(state.sections[0].index, 0)
+    assert.ok(state.sections[1].index > 0)
+    await orca.deactivate()
+  })
+
+  test('a document with no headings still offers a place in', async () => {
+    const orca = await mount()
+    const state = await orca.request('readAloud.doc', { text: 'Just one paragraph.' })
+    assert.deepEqual(state.sections, [{ title: 'Start', index: 0 }])
+    await orca.deactivate()
+  })
+
+  test('seeking moves the head from idle, so a long file can be entered in the middle', async () => {
+    const orca = await mount()
+    // Long enough that each paragraph is its own chunk: short ones pack together.
+    const text = Array.from({ length: 12 }, (_, i) => `Paragraph number ${i}. ${'Words here. '.repeat(40)}`).join('\n\n')
+    const state = await orca.request('readAloud.doc', { text })
+    assert.ok(state.total >= 12)
+    const moved = await orca.request('readAloud.seek', { index: 5 })
+    assert.equal(moved.index, 5)
+    assert.equal(moved.status, 'idle', 'choosing a place is not the same as pressing play')
+    const clamped = await orca.request('readAloud.seek', { index: 9999 })
+    assert.equal(clamped.index, moved.total - 1)
+    await orca.deactivate()
+  })
+
+  test('the paragraph arrows step one chunk at a time and stop at the ends', async () => {
+    const orca = await mount()
+    await orca.request('readAloud.doc', { text: article })
+    const forward = await orca.request('readAloud.control', { action: 'next-chunk' })
+    assert.equal(forward.index, 1)
+    const back = await orca.request('readAloud.control', { action: 'prev-chunk' })
+    assert.equal(back.index, 0)
+    const before = await orca.request('readAloud.control', { action: 'prev-chunk' })
+    assert.equal(before.index, 0)
+    await orca.deactivate()
+  })
+
+  test('speed is remembered for the session and clamped to what a voice can do', async () => {
+    const orca = await mount()
+    await orca.request('readAloud.doc', { text: article })
+    assert.equal((await orca.request('readAloud.speed', { speed: 1.5 })).speed, 1.5)
+    assert.equal((await orca.request('readAloud.speed', { speed: 6 })).speed, 2)
+    assert.equal((await orca.request('readAloud.speed', { speed: 0.1 })).speed, 0.5)
+    assert.equal((await orca.request('readAloud.state')).speed, 0.5)
+    await orca.deactivate()
+  })
+
+  test('the setting is where the rate starts from', async () => {
+    const orca = await mount({ speed: 1.25 })
+    const state = await orca.request('readAloud.doc', { text: article })
+    assert.equal(state.speed, 1.25)
+    await orca.deactivate()
+  })
+
   test('the setting turns the save hook off', async () => {
     await withFile('notes.md', 'Some words.', async (path) => {
       const orca = await mount({ followSaveHook: false })

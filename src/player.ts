@@ -54,6 +54,8 @@ export class MpvPlayer {
   /** Remembered across files: a pause pressed while the next chunk is still being synthesised
    *  must apply to the file that starts a moment later, not be lost in the gap. */
   private wanted: boolean | null = null
+  /** Playback rate, remembered across files for the same reason as the pause. */
+  private rate = 1
 
   get playing(): boolean {
     return this.child !== null
@@ -90,8 +92,26 @@ export class MpvPlayer {
       child.once('error', () => resolve())
     })
     await waitForSocket(socket)
+    if (this.rate !== 1) {
+      await this.setRate(this.rate)
+    }
     if (this.wanted) {
       await this.setPaused(true)
+    }
+  }
+
+  /** Rate without touching the audio: mpv time-stretches the file it already has, so changing
+   *  speed mid-sentence is instant and does not throw away a synthesised paragraph. */
+  async setRate(rate: number): Promise<void> {
+    this.rate = rate
+    const socket = this.socket
+    if (!socket) {
+      return
+    }
+    try {
+      await send(socket, { command: ['set_property', 'speed', rate] })
+    } catch {
+      // The file ended between the click and the command: the next one starts at the new rate.
     }
   }
 

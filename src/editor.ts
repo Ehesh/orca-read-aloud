@@ -60,6 +60,14 @@ const styles = `
   .bar { height: 3px; border-radius: 2px; background: var(--orca-card); overflow: hidden; flex: none; }
   .bar > i { display: block; height: 100%; width: 0; background: var(--orca-primary); transition: width .25s; }
   .row { display: flex; align-items: center; gap: 8px; }
+  select { font: inherit; font-size: 12px; color: var(--orca-card-foreground); background: var(--orca-card);
+    border: 1px solid var(--orca-muted); border-radius: 9px; padding: 7px 9px; cursor: pointer;
+    max-width: 100%; text-overflow: ellipsis; }
+  select:focus-visible { outline: 2px solid var(--orca-primary); outline-offset: 2px; }
+  .pick { display: flex; align-items: center; gap: 8px; font-size: 11px; letter-spacing: .04em;
+    color: var(--orca-muted-foreground); }
+  .pick select { flex: 1; min-width: 0; }
+  .pick .speed { flex: none; width: 74px; }
   button { font: inherit; color: var(--orca-card-foreground); background: var(--orca-card);
     border: 1px solid var(--orca-muted); border-radius: 9px; padding: 9px 14px; cursor: pointer;
     display: inline-flex; align-items: center; gap: 8px; }
@@ -94,18 +102,26 @@ const playLabel = el('span', {}, ['Play'])
 const play = el('button', { class: 'main', title: 'Play or pause (Space)' }, ['▶', playLabel])
 const apple = /mac/i.test(navigator.userAgent)
 const mod = apple ? '⌘⌥' : 'Ctrl+Alt'
-const previous = el('button', { class: 'icon', title: `Previous section (${mod},)` }, ['«'])
-const next = el('button', { class: 'icon', title: `Next section (${mod}.)` }, ['»'])
+const previous = el('button', { class: 'icon', title: `Previous paragraph (${mod}←)` }, ['‹'])
+const next = el('button', { class: 'icon', title: `Next paragraph (${mod}→)` }, ['›'])
 const restart = el('button', { class: 'icon', title: 'Start again from the top' }, ['↻'])
 const stop = el('button', { class: 'icon', title: 'Stop reading' }, ['■'])
 const engine = el('span', {}, [''])
 const fileTag = el('span', { class: 'file' }, [''])
 const hint = el('span', {}, [`${mod}R`])
 const error = el('div', { class: 'error' }, [''])
+const speed = el('select', { title: 'How fast it reads' } as Partial<HTMLSelectElement>)
+for (const rate of [0.75, 1, 1.25, 1.5, 1.75, 2]) {
+  speed.append(el('option', { value: String(rate) }, [rate === 1 ? '1×' : `${rate}×`]))
+}
+speed.value = '1'
+const sectionPick = el('select', { title: 'Jump to a heading' } as Partial<HTMLSelectElement>)
 
 play.onclick = () => void control('toggle')
-previous.onclick = () => void control('prev-section')
-next.onclick = () => void control('next-section')
+previous.onclick = () => void control('prev-chunk')
+next.onclick = () => void control('next-chunk')
+speed.onchange = () => void setSpeed(Number(speed.value))
+sectionPick.onchange = () => void jumpTo(Number(sectionPick.value))
 restart.onclick = () => void control('restart')
 stop.onclick = () => void control('stop')
 
@@ -117,6 +133,7 @@ document.body.append(
     speech,
     el('div', { class: 'bar' }, [progress]),
     el('div', { class: 'row' }, [play, previous, next, restart, stop]),
+    el('div', { class: 'pick' }, [speed, sectionPick]),
     el('div', { class: 'meta' }, [fileTag, engine, el('span', { class: 'spacer' }), hint]),
     error,
   ]),
@@ -138,8 +155,8 @@ function render(next: PlayerState): void {
   const busy = next.status === 'playing' || next.status === 'loading'
   statusText.textContent =
     next.status === 'playing' ? 'Reading' : next.status === 'paused' ? 'Paused' : next.status === 'loading' ? 'Preparing' : 'Ready'
-  counter.textContent =
-    next.status === 'idle' || !next.total ? '' : `${Math.min(next.index + 1, next.total)} / ${next.total}`
+  // Shown even when stopped: after choosing a place, "where am I" is the question.
+  counter.textContent = next.total ? `${Math.min(next.index + 1, next.total)} / ${next.total}` : ''
   langLabel.textContent = next.total
     ? `${next.lang.toUpperCase()}${next.langSource === 'detected' ? ' · auto' : ''}`
     : ''
@@ -156,6 +173,19 @@ function render(next: PlayerState): void {
   fileTag.textContent = next.file ? (next.file.split('/').pop() ?? next.file) : ''
   fileTag.title = next.file ?? ''
   error.textContent = next.error ?? ''
+  if (next.speed && Number(speed.value) !== next.speed) {
+    speed.value = String(next.speed)
+  }
+  // The headings change with the text, so the list is rebuilt only when they actually differ.
+  const wanted = next.sections.map((section) => `${section.index}:${section.title}`).join('|')
+  if (sectionPick.dataset.signature !== wanted) {
+    sectionPick.dataset.signature = wanted
+    sectionPick.replaceChildren(
+      ...next.sections.map((section) => el('option', { value: String(section.index) }, [section.title])),
+    )
+  }
+  const here = next.sections.reduce((at, section) => (section.index <= next.index ? section.index : at), 0)
+  sectionPick.value = String(here)
   if (next.speaking) {
     speech.textContent = next.speaking
     speech.classList.remove('quiet')
@@ -219,6 +249,24 @@ function push(now = false, background = true): Promise<void> {
   return Promise.resolve()
 }
 
+async function setSpeed(rate: number): Promise<void> {
+  try {
+    render(await orca.plugin.request('readAloud.speed', { speed: rate }))
+  } catch (cause) {
+    error.textContent = cause instanceof Error ? cause.message : String(cause)
+  }
+}
+
+async function jumpTo(index: number): Promise<void> {
+  // Chunk numbers come from the text the worker has; hand it the newest text first.
+  await push(true, false)
+  try {
+    render(await orca.plugin.request('readAloud.seek', { index }))
+  } catch (cause) {
+    error.textContent = cause instanceof Error ? cause.message : String(cause)
+  }
+}
+
 async function control(action: ControlAction): Promise<void> {
   // The document must land before the press, or play starts on the words from the last file.
   await push(true, false)
@@ -239,7 +287,7 @@ document.addEventListener('keydown', (event) => {
   const typing = Boolean(target && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)))
   if (event.altKey && (event.key === 'ArrowRight' || event.key === 'ArrowLeft')) {
     event.preventDefault()
-    void control(event.key === 'ArrowRight' ? 'next-section' : 'prev-section')
+    void control(event.key === 'ArrowRight' ? 'next-chunk' : 'prev-chunk')
     return
   }
   // In the text area the space bar is a space bar: only the editor itself gets the shortcut.

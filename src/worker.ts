@@ -9,7 +9,7 @@ import { commandFor, ENGINES, synthesize, type EngineName } from './engine'
 import { MediaSession } from './mpris'
 import { MpvPlayer } from './player'
 import { chunkParts, detectLang, frontmatterLang, type Chunk } from './text'
-import type { ControlAction, LangSource, PlayerState } from './protocol'
+import type { ControlAction, LangSource, PlayerState, Section } from './protocol'
 
 type Settings = {
   engine: EngineName
@@ -32,6 +32,8 @@ const IDLE: PlayerState = {
   lang: 'en',
   langSource: 'default',
   file: null,
+  speed: 1,
+  sections: [],
   error: null,
 }
 
@@ -98,6 +100,10 @@ class Reader {
   private langSource: LangSource = 'default'
   private generation = 0
   private paused = false
+  /** Playback rate. The setting is the starting point; the view's control changes it for the
+   *  session, because a person who slowed it down to check a word wants it slow tomorrow too. */
+  private speed = 1
+  private speedChosen = false
   private wake: (() => void) | null = null
   private cache = new Map<number, Promise<string | null>>()
   private dir: string | null = null
@@ -111,16 +117,39 @@ class Reader {
 
   async refreshSettings(): Promise<void> {
     this.settings = await readSettings(this.orca)
+    if (!this.speedChosen && this.settings.speed !== this.speed) {
+      this.speed = this.settings.speed
+      await this.player.setRate(this.speed)
+    }
     if (this.text) {
       // A voice or engine change applies from the next chunk; the place is kept.
       this.parts = chunkParts(this.text, 420, { skipCode: this.settings.skipCode })
       this.cache.clear()
-      this.state = { ...this.state, total: this.parts.length }
+      this.state = { ...this.state, total: this.parts.length, sections: this.sectionsOf() }
       this.publish(this.state)
     }
   }
 
   get current(): PlayerState {
+    return this.state
+  }
+
+  /** Rate for this session. Cheap: mpv stretches the audio it already has, so a paragraph is not
+   *  thrown away just because it is wanted a little faster. */
+  async setSpeed(speed: number): Promise<PlayerState> {
+    const rate = Math.min(2, Math.max(0.5, speed))
+    this.speed = rate
+    this.speedChosen = true
+    this.state = { ...this.state, speed: rate }
+    this.publish(this.state)
+    await this.player.setRate(rate)
+    return this.state
+  }
+
+  /** Put the reading head somewhere: the heading picker, a scrubber, or the arrows. Works from
+   *  idle too, so the place can be chosen before the first word. */
+  async jumpTo(index: number): Promise<PlayerState> {
+    await this.seek(index)
     return this.state
   }
 
@@ -202,10 +231,29 @@ class Reader {
       lang: this.lang,
       langSource: this.langSource,
       file: this.file,
+      speed: this.speed,
+      sections: this.sectionsOf(),
       index: this.state.status === 'idle' ? 0 : Math.min(this.state.index, last),
     }
     this.publish(this.state)
     return this.state
+  }
+
+  /** Every heading and the chunk it starts at: a 400-chunk chapter needs a way in at the middle
+   *  that is not "press next four hundred times". A document with no headings still offers its
+   *  first chunk, so the picker is never empty. */
+  private sectionsOf(): Section[] {
+    const out: Section[] = []
+    let seen = -1
+    for (let index = 0; index < this.parts.length; index++) {
+      const part = this.parts[index]
+      if (part.section === seen) {
+        continue
+      }
+      seen = part.section
+      out.push({ title: part.title || (part.section === 0 ? 'Start' : `Section ${part.section + 1}`), index })
+    }
+    return out
   }
 
   /** Frontmatter wins because the author said it out loud; then the words themselves; then the
@@ -286,6 +334,12 @@ class Reader {
         }
         break
       }
+      case 'next-chunk':
+        await this.seek(this.state.index + 1)
+        break
+      case 'prev-chunk':
+        await this.seek(this.state.index - 1)
+        break
       case 'toggle':
         if (this.state.status === 'playing' || this.state.status === 'loading') {
           await this.pause()
@@ -474,7 +528,9 @@ class Reader {
           engine: settings.engine,
           kokoroCommand: settings.kokoroCommand,
           engineCommand: settings.engineCommand,
-          speed: settings.speed,
+          // Always at normal speed: the rate is mpv's, applied to the audio it already has. Asking
+          // the engine for 1.5x and mpv for 1.5x as well would play it at 2.25x.
+          speed: 1,
           voice: this.lang.toLowerCase().startsWith('es') ? settings.voiceSpanish : settings.voiceEnglish,
           lang: kokoroLang(this.lang),
         },
@@ -642,6 +698,8 @@ export default function activate(orca: OrcaWorkerApi): void {
     (await ready()).part(id, part, of, text, lang),
   )
   orca.panels.handle('readAloud.control', async ({ action }) => (await ready()).control(action))
+  orca.panels.handle('readAloud.seek', async ({ index }) => (await ready()).jumpTo(index))
+  orca.panels.handle('readAloud.speed', async ({ speed }) => (await ready()).setSpeed(speed))
   orca.panels.handle('readAloud.state', async () => (await ready()).current)
 
   // A plugin cannot read Orca's own editor, but a save hands over the path and the text: that is
@@ -668,6 +726,12 @@ export default function activate(orca: OrcaWorkerApi): void {
   })
   orca.commands.register('readAloud.prevSection', async () => {
     await (await ready()).control('prev-section', 'key')
+  })
+  orca.commands.register('readAloud.nextChunk', async () => {
+    await (await ready()).control('next-chunk', 'key')
+  })
+  orca.commands.register('readAloud.prevChunk', async () => {
+    await (await ready()).control('prev-chunk', 'key')
   })
 }
 

@@ -3,8 +3,10 @@
 
 export type TextOptions = { skipCode?: boolean }
 
-/** A chunk of speech plus the heading section it belongs to, so "next section" is a jump. */
-export type Chunk = { text: string; section: number }
+/** A chunk of speech plus the heading section it belongs to, so "next section" is a jump.
+ *  `title` is the heading itself, on the chunk that starts a section, which is what a heading
+ *  picker shows. */
+export type Chunk = { text: string; section: number; title?: string }
 
 const FRONTMATTER = /^\uFEFF?---\r?\n([\s\S]*?)\r?\n---[ \t]*(\r?\n|$)/
 const HEADING = /^\s{0,3}#{1,6}[ \t]+\S/
@@ -201,7 +203,7 @@ export function chunkParts(markdown: string, max = 420, options: TextOptions = {
         if (current) {
           packed.push(current)
         }
-        packed.push({ text: title, section: segment.section })
+        packed.push({ text: title, section: segment.section, title })
         current = null
       }
     }
@@ -220,7 +222,12 @@ export function chunkParts(markdown: string, max = 420, options: TextOptions = {
     packed.push(current)
   }
   return packed.flatMap((chunk) =>
-    splitLong(chunk.text, max).map((text) => ({ text, section: chunk.section })),
+    splitLong(chunk.text, max).map((text, index) => ({
+      text,
+      section: chunk.section,
+      // The heading names one chunk, and that chunk is never split: it is short by nature.
+      title: index === 0 ? chunk.title : undefined,
+    })),
   )
 }
 
