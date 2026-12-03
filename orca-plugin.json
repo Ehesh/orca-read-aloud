@@ -2,9 +2,8 @@
   "manifestVersion": 2,
   "id": "read-aloud",
   "name": "Read Aloud",
-  "publisher": "ehesh",
   "license": "MIT",
-  "version": "0.5.3",
+  "version": "0.5.4",
   "description": "Reads the markdown, Quarto or text file you are working on out loud, with play, pause and section jumps. Kokoro voices in English and Spanish by default, any local engine by command.",
   "engines": {
     "orca": ">=1.4.248"
