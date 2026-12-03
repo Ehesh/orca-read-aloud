@@ -45,7 +45,7 @@ lives), and press **Play**.
 | Where | What |
 | --- | --- |
 | The Listen view | Play/pause, paragraph arrows, restart, stop, speed, heading picker, unload |
-| Status bar | `‹` ▷ `3/17` `›`: back a paragraph, play or pause, forward a paragraph |
+| Status bar | `«` ▷ `3/17` `»`: back a paragraph, play or pause, forward a paragraph |
 | `Mod+Alt+R` | Play / pause |
 | `Mod+Alt+Shift+R` | Stop |
 | `Mod+Alt+→` / `Mod+Alt+←` | Next / previous paragraph |
@@ -65,7 +65,7 @@ A 400-chunk chapter is not something you scroll to. The view has two pickers und
   two separate decisions. With no headings the list offers the start of the file, so it is never
   empty.
 
-The `‹` and `›` in the status bar (and `Mod+Alt+←/→`) step one paragraph at a time, which
+The `«` and `»` in the status bar (and `Mod+Alt+←/→`) step one paragraph at a time, which
 is what you want once you are close.
 
 ## Letting go of a file
